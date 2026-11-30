@@ -56,21 +56,7 @@ namespace NexgenCosysReport.Repository.Common
 
         public async Task<List<BranchResponse>> GetByUserId(long usmUserId)
         {
-            //Query according to role
 
-            //var branchList = await (
-            //    from relation in _context.UsmRelationUserToOffices
-            //    join office in _context.UsmOffices
-            //        on relation.UsmOfficeId equals office.UsmOfficeId
-            //    where relation.UsmUserId == usmUserId
-            //       && office.IsActive == true
-            //    orderby office.OfficeName
-            //    select new BranchResponse
-            //    {
-            //        BranchId = office.UsmOfficeId,
-            //        BranchName = office.OfficeName
-            //    }
-            //).ToListAsync();
 
             //All branch fetch
             var branchList = await _context.UsmOffices

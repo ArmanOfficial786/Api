@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using NexgenCosysReport.Dtos.RequestDtos.Common;
 using NexgenCosysReport.Inteface.ServiceInterface.Common;
+using System.Security.Claims;
 
 namespace NexgenCosysReport.Controllers.Common
 {
@@ -24,7 +25,7 @@ namespace NexgenCosysReport.Controllers.Common
             {
                 var response = new GeneralResponse<List<BranchResponse>>();
                 long usmUserId = userId;
-                var branches = await _branchService.GetByUserId(usmUserId);
+                var branches = await _branchService.GetCollectionBranch(usmUserId);
 
                 if (!branches.Any())
                 {
@@ -42,23 +43,20 @@ namespace NexgenCosysReport.Controllers.Common
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error fetching branches");
-                return StatusCode(500, new GeneralResponse<string>
-                {
-                    isValid = false,
-                    statusCode = 500,
-                    message = ex.Message,
-
-                });
+                throw new Exception($"Error fetching branches", ex);
             }
         }
 
         [HttpGet("GetCollectionBranch")]
-        public async Task<ActionResult<GeneralResponse<List<BranchResponse>>>> GetUserBranches([FromQuery] long userId)
+        public async Task<ActionResult<GeneralResponse<List<BranchResponse>>>> GetUserBranches()
         {
+            var userIdClaim = User.FindFirst("UserId")?.Value ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(userIdClaim) || !long.TryParse(userIdClaim, out var userId))
+                return NotFound(new { success = false, StatusCode = 401, message = "Unauthorized" });
             try
             {
-                var branches = await _branchService.GetByUserId(userId);
+
+                var branches = await _branchService.GetCollectionBranch(userId);
 
                 var response = new GeneralResponse<List<BranchResponse>>
                 {
@@ -72,13 +70,7 @@ namespace NexgenCosysReport.Controllers.Common
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error fetching user branches for userId: {UserId}", userId);
-                return StatusCode(500, new GeneralResponse<List<BranchResponse>>
-                {
-                    isValid = false,
-                    statusCode = 500,
-                    message = "An error occurred while fetching branches"
-                });
+                throw new Exception($"Error fetching branches for userId: {userId}", ex);
             }
         }
     }
