@@ -153,14 +153,42 @@ try
     });
 
     // CORS
-    var allowedOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>()
-        ?? new[] { "http://localhost:3000", "http://localhost" };
+    //var allowedOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>()
+    //    ?? new[] { "http://localhost:3000", "http://localhost" };
+
+    //builder.Services.AddCors(options =>
+    //{
+    //    options.AddPolicy("AllowReactApp", policy =>
+    //    {
+    //        policy.WithOrigins(allowedOrigins)
+    //              .AllowAnyHeader()
+    //              .AllowAnyMethod()
+    //              .AllowCredentials()
+    //              .WithExposedHeaders(
+    //                  "X-Pagination",
+    //                  "X-Message",
+    //                  "X-IsValid",
+    //                  "X-StatusCode",
+    //                  "Content-Disposition",
+    //                  "X-Pages-Ready",
+    //                  "X-Is-Complete",
+    //                  "X-Total-Chunks",
+    //                  "X-Completed-Chunks",
+    //                  "X-Size-Bytes");
+    //    });
+    //});
+
+    // CORS: allow any port on the listed hostnames
+    var allowedHosts = builder.Configuration.GetSection("Cors:Hosts").Get<string[]>()
+        ?? new[] { "localhost", "127.0.0.1" };
 
     builder.Services.AddCors(options =>
     {
         options.AddPolicy("AllowReactApp", policy =>
         {
-            policy.WithOrigins(allowedOrigins)
+            policy.SetIsOriginAllowed(origin =>
+                      Uri.TryCreate(origin, UriKind.Absolute, out var uri)
+                      && allowedHosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase))
                   .AllowAnyHeader()
                   .AllowAnyMethod()
                   .AllowCredentials()
@@ -268,7 +296,8 @@ try
 
     app.UseCors("AllowReactApp");
 
-    if (!app.Environment.IsDevelopment())
+    if (!app.Environment.IsDevelopment()
+       && builder.Configuration.GetValue<bool>("HttpsRedirection:Enabled", true))
     {
         app.UseHttpsRedirection();
     }
