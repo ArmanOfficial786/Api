@@ -62,12 +62,14 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                     return BadRequest(new { success = false, StatusCode = 400, message = "Invalid request" });
 
                 var upperFormat = format.ToUpperInvariant();
+                var isNepali = string.Equals(request.Language, "Nepali", StringComparison.OrdinalIgnoreCase);
                 var isVisual = request.VisualReport;
                 var page = isVisual ? VPageSetting : NPageSetting;
 
                 var dataKey = ReportCacheKey.ForData(
                     request, ReportName, userIdClaim, nameof(request.VisualReport));
-                var reportKey = $"{dataKey}_{(isVisual ? "VISUAL" : "NORMAL")}_{page.CacheTag}";
+                // var reportKey = $"{dataKey}_{(isVisual ? "VISUAL" : "NORMAL")}_{page.CacheTag}";
+                var reportKey = $"{dataKey}_{(isVisual ? "VISUAL" : "NORMAL")}_{(isNepali ? "NP" : "EN")}_{page.CacheTag}";
 
                 var cached = await ReportExportHelper.TryServeAsync(
                     reportKey, upperFormat, ReportName, pdfView: request.VisualReport,
@@ -88,28 +90,17 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                 var branchIdForHeader = !request.SameCompanyName && data.OfficeId.HasValue
                     ? data.OfficeId.Value.ToString()
                     : "";
-                var headerData = await _headers.GetAsync(branchIdForHeader, ct);
+                //changes for nepali report
+                var headerData = await _headers.GetAsync(branchIdForHeader, ct, nepali: isNepali);
 
                 var reportData = new Dictionary<string, object>
                 {
-                    { "Rows", data.Rows },
-                    { "MemberDetail", data.MemberDetail! },
-                    { "OpeningBalance", data.OpeningBalance },
-                    { "ClosingBalance", data.ClosingBalance },
-                    { "InterestAmount", data.InterestAmount },
-                    { "TaxAmount", data.TaxAmount },
+                    { "Data", data },
+                    { "Request", request },
                     { "HeaderDataSet", headerData },
-                    { "FromDate", request.FromDateBs ?? "" },
-                    { "ToDate", request.ToDateBs ?? "" },
-                    { "AccountNo", request.AccountNo ?? "" },
-                    { "EnableInterest", request.EnableInterest },
-                    { "EntryBy", request.EntryBy },
-                    { "EnableBillNumber", request.EnableBillNumber },
-                    { "ValueDate", request.ValueDate },
-                    { "VerifiedTillBs", data.VerifiedTillBs ?? string.Empty },
-                    { "Language", request.Language },
-                    { "VisualReport", request.VisualReport },
                     { "Format", upperFormat },
+                    { "IsNepali", isNepali },
+                    { "VisualReport", request.VisualReport },
                     { "PageSetting", page }
                 };
 

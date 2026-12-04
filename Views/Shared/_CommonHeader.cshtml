@@ -1,111 +1,4 @@
-﻿@* 
-
-
-@using NexgenCosysReport.Dtos.ReportDtos
-@model Dictionary<string, object>
-
-@if (Model.ContainsKey("HeaderDataSet") && Model["HeaderDataSet"] is IEnumerable<CommonHeader> headers)
-{
-    foreach (var h in headers)
-    {
-        <div style="width: 100%; font-family: 'Times New Roman', Times, serif, ">
-
-            <!-- Row 1: Logo | Company Name | Reg No -->
-            <div style="display: flex; align-items: flex-start; width: 100%;">
-
-                <!-- Logo — left, spans all 3 rows -->
-                <div style="width: 15%; display: flex; align-items: center; justify-content: center; ">
-                    @if (!string.IsNullOrEmpty(h.CompanyLogo))
-                    {
-                        <img src="@h.CompanyLogo"
-                             style="width: 90px; height: 90px; object-fit: contain;" />
-                    }
-                </div>
-
-                <!-- Center + Right stacked -->
-                <div style="width: 100%; display: flex; flex-direction: column;  margin-top: 3px">
-
-                    <!-- Company Name + Reg No -->
-                    <div style="display: flex; justify-content: space-between; align-items: flex-start">
-                        <div style="flex: 1; text-align: center;">
-                            <div style="font-size: 20pt; font-weight: bold;">@h.CompanyName</div>
-                            <div style="font-size: 11pt; margin-top: 2px;">@h.CompanyAddress</div>
-                        </div>
-                        <div style="text-align: right; padding: 5px 10px; white-space: nowrap;">
-                            @if (!string.IsNullOrEmpty(h.RegisteredNo))
-                            {
-                                <span style="font-size: 10pt;"><strong>Reg.No :</strong> @h.RegisteredNo</span>
-                            }
-                        </div>
-                    </div>
-
-                    
-
-                    <!-- Phone+Fax | Email+Website+PanNo -->
-                    <div style="display: flex; justify-content: space-between; padding: 30px 0;">
-
-                        <!-- Phone & Fax — left -->
-                        <div style="flex: 1; padding: 5px 10px;">
-                            @if (!string.IsNullOrEmpty(h.PhoneNo))
-                            {
-                                <div>
-                                    <span style="font-weight: 600; ">PhoneNo:</span>
-                                    @h.PhoneNo
-                                
-                                </div>
-                            }
-                            @if (!string.IsNullOrEmpty(h.FaxNo))
-                            {
-                                    <div style="margin-top: 8px;">
-                                        <span style="font-weight: 600; ">Fax No :</span>
-                                        @h.FaxNo
-                                
-                                    </div>
-                            }
-                        </div>
-
-                        <!-- Email, Website, PanNo — right -->
-                        <div style="flex: 1; padding: 5px 10px;">
-                            @if (!string.IsNullOrEmpty(h.CompanyEmailId))
-                            {
-                                <div>
-                                    <span style="font-weight: 600; ">Email :</span>
-                                    @h.CompanyEmailId
-                                
-                                </div>
-                            }
-                            @if (!string.IsNullOrEmpty(h.CompanyWebSite))
-                            {
-                                <div style="margin-top: 8px;">
-                                    <span style="font-weight: 600; ">WebSite :</span>
-                                    @h.CompanyWebSite
-                                
-                                </div>
-                            }
-                            @if (!string.IsNullOrEmpty(h.PanNo))
-                            {
-                                <div style="margin-top: 8px; font-size: 10pt;"><span style="font-weight: 600; ">Pan No :</span> @h.PanNo</div>
-                            }
-                        </div>
-
-                    </div>
-                   
-
-                </div>
-
-            </div>
-
-            <!-- Divider Line -->
-            <hr style="border: none; border-top: 1.6px solid #333; margin-bottom: 2px" />
-
-        </div>
-    }
-}
- *@
-
-
-@* Views/Shared/_CommonHeader.cshtml *@
-@using NexgenCosysReport.Dtos.ReportDtos
+﻿@* @using NexgenCosysReport.Dtos.ReportDtos
 @model Dictionary<string, object>
 
 @if (Model.ContainsKey("HeaderDataSet") && Model["HeaderDataSet"] is IEnumerable<CommonHeader> headers)
@@ -194,3 +87,125 @@
 }
 
 
+ *@
+
+
+@* Views/Shared/_CommonHeader.cshtml *@
+@using NexgenCosysReport.Dtos.ReportDtos
+@model Dictionary<string, object>
+
+@if (Model.ContainsKey("HeaderDataSet") && Model["HeaderDataSet"] is IEnumerable<CommonHeader> headers)
+{
+    var isNepali = Model.TryGetValue("IsNepali", out var nepaliFlag) && nepaliFlag is true;
+
+    var lbl = new
+    {
+        RegNo = isNepali ? "दर्ता नं :" : "Reg.No :",
+        Phone = isNepali ? "फो.न. :" : "PhoneNo:",
+        Fax = isNepali ? "फ्याक्स न. :" : "Fax No :",
+        Email = isNepali ? "इमेल :" : "Email :",
+        Web = isNepali ? "वेबसाइट :" : "WebSite :",
+        Pan = isNepali ? "पयान न :" : "Pan No :"
+    };
+
+    // Preeti-encoded text has no Devanagari characters (it is plain ASCII that only
+    // looks right in the Preeti font). Unicode Nepali text is left on the normal font.
+    bool IsLegacy(string? s) =>
+        isNepali
+        && !string.IsNullOrWhiteSpace(s)
+        && !s.Any(c => c >= '\u0900' && c <= '\u097F');
+
+    string LegacyFont(string? s, int sizePt) =>
+        IsLegacy(s) ? $"font-family:'Preeti',Arial,sans-serif; font-size:{sizePt}pt;" : "";
+
+    var fontFamily = isNepali
+        ? "'Noto Sans Devanagari','Mangal','Nirmala UI','Times New Roman',Times,serif"
+        : "'Times New Roman',Times,serif";
+
+    @if (isNepali)
+    {
+        @Html.Raw("<style>@font-face{font-family:'Preeti';src:local('Preeti'),local('Preeti Normal'),local('PreetiNormal');}</style>")
+    }
+
+    foreach (var h in headers)
+    {
+        <table class="common-header-table" style="width:100%; border-collapse:collapse;
+            font-family:@Html.Raw(fontFamily);
+            margin-bottom:4px;">
+
+            <!-- ── ROW 1: Logo | Company Name + Address | Reg No ── -->
+            <tr>
+                <td rowspan="2" style="width:90px; vertical-align:top;
+                    text-align:center; padding:0 4px 4px 4px;">
+                    @if (!string.IsNullOrEmpty(h.CompanyLogo))
+                    {
+                        <img src="@h.CompanyLogo"
+                             style="width:80px; height:80px; object-fit:contain;" />
+                    }
+                </td>
+
+                <td style="text-align:center; vertical-align:bottom; padding:4px 4px 0 4px;">
+                    <div style="font-size:20pt; font-weight:bold; @Html.Raw(LegacyFont(h.CompanyName, 26))">@h.CompanyName</div>
+                    <div style="font-size:11pt; margin-top:2px; @Html.Raw(LegacyFont(h.CompanyAddress, 14))">@h.CompanyAddress</div>
+                </td>
+
+                <td style="width:160px; vertical-align:top; text-align:right;
+                    padding:4px; white-space:nowrap;">
+                    @if (!string.IsNullOrEmpty(h.RegisteredNo))
+                    {
+                        <div style="font-size:9pt;">
+                            <strong>@lbl.RegNo</strong> @h.RegisteredNo
+                        </div>
+                    }
+                </td>
+            </tr>
+
+            <!-- ── ROW 2: Phone+Fax left, Email+Web+Pan right ── -->
+            <tr>
+                <td colspan="2" style="padding:10px 4px 4px 4px;">
+                    <table style="width:100%; border:none; border-collapse:collapse;">
+                        <tr>
+                            <!-- Phone & Fax — left -->
+                            <td style="text-align:left; vertical-align:top;
+                                padding:2px 8px; font-size:9pt;">
+                                @if (!string.IsNullOrEmpty(h.PhoneNo))
+                                {
+                                    <div><strong>@lbl.Phone</strong> @h.PhoneNo</div>
+                                }
+                                @if (!string.IsNullOrEmpty(h.FaxNo))
+                                {
+                                    <div style="margin-top:8px;">
+                                        <strong>@lbl.Fax</strong> @h.FaxNo
+                                    </div>
+                                }
+                            </td>
+
+                            <!-- Email, WebSite, PanNo — right -->
+                            <td style="text-align:right; vertical-align:top;
+                                padding:2px 8px; font-size:9pt;">
+                                @if (!string.IsNullOrEmpty(h.CompanyEmailId))
+                                {
+                                    <div><strong>@lbl.Email</strong> @h.CompanyEmailId</div>
+                                }
+                                @if (!string.IsNullOrEmpty(h.CompanyWebSite))
+                                {
+                                    <div style="margin-top:8px;">
+                                        <strong>@lbl.Web</strong> @h.CompanyWebSite
+                                    </div>
+                                }
+                                @if (!string.IsNullOrEmpty(h.PanNo))
+                                {
+                                    <div style="margin-top:8px;">
+                                        <strong>@lbl.Pan</strong> @h.PanNo
+                                    </div>
+                                }
+                            </td>
+                        </tr>
+                    </table>
+                </td>
+            </tr>
+
+        </table>
+        <hr style="border:none; border-top:1.6px solid #333; margin:2px 0 6px 0;" />
+    }
+}
