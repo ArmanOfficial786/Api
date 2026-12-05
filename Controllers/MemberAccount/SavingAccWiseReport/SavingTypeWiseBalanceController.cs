@@ -61,12 +61,14 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                     return BadRequest(new { success = false, StatusCode = 400, message = "Invalid request" });
 
                 var upperFormat = format.ToUpperInvariant();
+                var isNepali = string.Equals(request.Language, "Nepali", StringComparison.OrdinalIgnoreCase);
                 var isVisual = request.VisualReport;
                 var page = isVisual ? VPageSetting : NPageSetting;
 
                 var dataKey = ReportCacheKey.ForData(
                     request, ReportName, userIdClaim, nameof(request.VisualReport));
-                var reportKey = $"{dataKey}_{(isVisual ? "VISUAL" : "NORMAL")}_{page.CacheTag}";
+                //var reportKey = $"{dataKey}_{(isVisual ? "VISUAL" : "NORMAL")}_{page.CacheTag}";
+                var reportKey = $"{dataKey}_{(isVisual ? "VISUAL" : "NORMAL")}_{(isNepali ? "NP" : "EN")}_{page.CacheTag}";
 
                 var cached = await ReportExportHelper.TryServeAsync(
                     reportKey, upperFormat, ReportName, pdfView: request.VisualReport,
@@ -79,7 +81,7 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                         ? request.BranchId
                         : "";
 
-                var headerTask = _headers.GetAsync(branchIdForHeader, ct);
+                var headerTask = _headers.GetAsync(branchIdForHeader, ct, nepali: isNepali);
                 var dataTask = _dataCache.GetOrLoadAsync(dataKey, async () =>
                 {
                     var loaded = await _savingTypeService.GetSavingTypeWiseBalance(request);
@@ -92,33 +94,19 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                 var data = await dataTask;
                 if (data == null)
                     return NotFound(new { success = false, StatusCode = 400, message = "No data found" });
+                var headerData = await headerTask;
+
+
 
                 var reportData = new Dictionary<string, object>
-                {
-                    { "Rows", data.Rows },
-                    { "TotalOpening", data.TotalOpening },
-                    { "TotalDeposit", data.TotalDeposit },
-                    { "TotalWithdraw", data.TotalWithdraw },
-                    { "TotalBalance", data.TotalBalance },
-                    { "TotalClosing", data.TotalClosing },
-                    { "TotalRecords", data.TotalRecords },
-                    { "HeaderDataSet", await headerTask },
-                    { "FromDate", request.FromDate ?? "" },
-                    { "ToDate", request.ToDate ?? "" },
-                    { "BranchName", request.BranchName ?? "" },
-                    { "IsNepali", request.IsNepali },
-                    { "OpeningBalance", request.OpeningBalance },
-                    { "PercentageBalance", request.PercentageBalance },
-                    { "GroupByBranch", request.GroupByBranch },
-                    { "GroupByCollectionCenter", request.GroupByCollectionCenter },
-                    { "GroupByMemberGroup", request.GroupByMemberGroup },
-                    { "ViewCollector", request.ViewCollector },
-                    { "ViewDetail", request.ViewDetail },
-                    { "OrderBy", request.OrderBy },
-                    { "VisualReport", request.VisualReport },
-                    { "Format", upperFormat },
-                    { "PageSetting", page }
-                };
+               {
+                   { "Data", data },
+                   { "Request", request },
+                   { "HeaderDataSet", headerData },
+                   { "Format", upperFormat },
+                   { "IsNepali", isNepali },
+                   { "PageSetting", page }
+               };
 
                 string viewPath = request.VisualReport
                     ? "Views/VisualReport/VSavingTypeWiseBalanceReport.cshtml"
