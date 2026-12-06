@@ -1,298 +1,128 @@
 ﻿@using NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport
+@using NexgenCosysReport.Services.ReportService.Table
 @model Dictionary<string, object>
-
-
 @{
     Layout = null;
 
-    // var dataSet = (Model["SavingAcWiseBalanceDataset"] as IEnumerable<SavingAcWiseBalanceResponse>)
-    //                   ?.ToList() ?? new List<SavingAcWiseBalanceResponse>();
+    var fontSize = "9pt";
 
-    // ✅ Safe cast that handles both:
-    //    - Normal render:  List<SavingAcWiseBalanceResponse>  (direct cast works)
-    //    - Chunked render: List<object> where each item IS SavingAcWiseBalanceResponse
-    List<SavingAcWiseBalanceResponse> dataSet;
+    var rows = (List<SavingAcWiseBalanceResponse>)Model["SavingAcWiseBalanceDataset"];
+    var request = (SavingAcWiseBalanceRequest)Model["Request"];
 
-    var rawDataset = Model["SavingAcWiseBalanceDataset"];
-
-    if (rawDataset is IEnumerable<SavingAcWiseBalanceResponse> typedList)
-    {
-        // ✅ Normal render path — direct typed cast
-        dataSet = typedList.ToList();
-    }
-    else if (rawDataset is System.Collections.IEnumerable untypedList)
-    {
-        // ✅ Chunked render path — each object IS SavingAcWiseBalanceResponse, cast each item
-        dataSet = untypedList
-            .Cast<SavingAcWiseBalanceResponse>()
-            .ToList();
-    }
-    else
-    {
-        dataSet = new List<SavingAcWiseBalanceResponse>();
-    }
-
-    var tillDate = Model.ContainsKey("TillDate") ? Model["TillDate"]?.ToString() : "";
-    var branchName = Model.ContainsKey("BranchName") ? Model["BranchName"]?.ToString() : "";
-    var format = Model.ContainsKey("Format") ? Model["Format"]?.ToString() : "VIEW";
-    var isExcel = format == "EXCEL" || format == "XLSX";
+    var byCenter = request.EnableCollectionCenter;
+    var byGroup = request.EnableGroup;
     var generatedOn = DateTime.Now.ToString("yyyy/MM/dd");
-    var showHeader = !Model.TryGetValue("ShowHeader", out var shVal) || (shVal is bool sh && sh);
+    var branchName = string.IsNullOrWhiteSpace(request.BranchName) ? "All" : request.BranchName;
+    var tillDate = request.TillDate == "-1" ? "" : request.TillDate;
 
-    var grouped = dataSet
-        .GroupBy(x => x.SavingType ?? "—")
-        .OrderBy(g => g.Key)
-        .ToList();
+    string NullDisplay(string? value) => string.IsNullOrWhiteSpace(value) ? "-" : value;
+    string Indent(int level) => new string('\u00A0', level * 4);
 
-    var totalDeposit = dataSet.Sum(x => x.Deposit);
-    var totalWithdraw = dataSet.Sum(x => x.Withdraw);
-    var totalBalance = dataSet.Sum(x => x.Balance);
-}
+    string[] Totals(List<SavingAcWiseBalanceResponse> sourceRows) => new[]
+    {
+        Fmt.Amount(sourceRows.Sum(row => row.Deposit)),
+        Fmt.Amount(sourceRows.Sum(row => row.Withdraw)),
+        Fmt.Amount(sourceRows.Sum(row => row.Balance)),
+        ""
+    };
 
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8" />
-    <title>Saving AC Wise Balance Report</title>
-    <style>
-            /* Reset all margins/paddings – the PDF margins are controlled by jsreport Chrome options */
-            * {
-                margin: 0;
-                padding: 0;
-                box-sizing: border-box;
-            }
+    // amount columns grow or shrink with the longest total (the grand total is always the longest):
+    // 18 characters (273,358,238,788.50) -> width 23, small totals -> width 13
+    var longestAmountText = Totals(rows).Max(text => text.Length);
+    var amountColumnWidth = Math.Max(13, (int)Math.Ceiling(longestAmountText * 1.2) + 1);
 
-            body {
-                margin: 0;
-                padding: 0;
-                font-family: Arial, sans-serif;
-                font-size: 9pt;
-                background: white;
-            }
+    var table = new ReportTable(Model, title: "Saving Account Wise Balance Report", sheetName: "SavingAcWiseBalance");
 
-            /* Main content container – will automatically flow within jsreport margins */
-            .report-container {
-                width: 100%;
-                overflow: visible;
-            }
-            /* ⛔ STOP THEAD FROM REPEATING ON EVERY PAGE ⛔ */
-            thead {
-                display: table-row-group;
-            }
-            /* Table styling – fixed layout prevents overflow beyond page width */
-            .data-table {
-                width: 100%;
-                border-collapse: collapse;
-                font-family: Arial, sans-serif;
-                font-size: 9pt;
-                table-layout: fixed;
-            }
+    table.Column("Member Id", 12)
+         .Column("Member Name", 20)
+         .Column("A/C No.", 14)
+         .Column("Int%", 8, Align.Right)
+         .Column("Int Transfer", 14, Align.Right)
+         .Column("Deposit", amountColumnWidth, Align.Right)
+         .Column("Withdraw", amountColumnWidth, Align.Right)
+         .Column("Balance", amountColumnWidth, Align.Right)
+         .Column("A/C Opened On", 14, Align.Center);
 
-                .data-table th {
-                    border-top: 2px solid #000;
-                    border-bottom: 2px solid #000;
-                    padding: 4px 6px;
-                    white-space: nowrap;
-                    vertical-align: bottom;
-                    text-align: left;
-                }
+    const int labelColumns = 5;
 
-                .data-table td {
-                    padding: 4px 6px;
-                    border-bottom: 1px solid #d0d0d0;
-                    vertical-align: top;
-                    text-align: left;
-                    white-space: normal;
-                    word-wrap: break-word;
-                    overflow-wrap: break-word;
-                }
+    table.NoColumnHeader()
+         .Style(new ReportStyle
+         {
+             ZebraStripes = false,
+             HeaderBackground = "#fff",
+             GroupBackground = "#c0c0c0",
+             SubTotalBackground = "#fff",
+             TotalBackground = "#fff"
+         })
+         .Sizing(rowMm: 6, headerMm: 8, firstPageExtraMm: 60)
+         .Css(
+             "table.sheet-table tr.r-header th, table.sheet-table tr.r-data td, table.sheet-table tr.r-group td, " +
+             "table.sheet-table tr.r-subtotal td, table.sheet-table tr.r-total td " +
+             "{ font-size: " + fontSize + "; line-height: 1.25; padding: 3px 6px; }\n" +
+             "table.sheet-table tr.r-header th { white-space: nowrap; }\n" +
+             // long text (e.g. "On Deposit Type (Pay On Maturity)") wraps instead of showing "..."
+             "table.sheet-table.sheet-table tr.r-data td, table.sheet-table.sheet-table tr.r-data td * " +
+             "{ white-space: normal !important; overflow: visible !important; text-overflow: clip !important; " +
+             "max-width: none !important; word-break: break-word; overflow-wrap: anywhere; }\n" +
+             // Int% and the three amount columns never wrap (4th, 6th, 7th and 8th cell)
+             "table.sheet-table.sheet-table.sheet-table tr.r-data td:nth-child(4), " +
+             "table.sheet-table.sheet-table.sheet-table tr.r-data td:nth-child(6), " +
+             "table.sheet-table.sheet-table.sheet-table tr.r-data td:nth-child(7), " +
+             "table.sheet-table.sheet-table.sheet-table tr.r-data td:nth-child(8) " +
+             "{ white-space: nowrap !important; overflow-wrap: normal !important; word-break: normal !important; }\n" +
+             // subtotal and grand total rows: one line, never clipped
+             "table.sheet-table.sheet-table tr.r-subtotal td, table.sheet-table.sheet-table tr.r-total td " +
+             "{ white-space: nowrap !important; overflow: visible !important; text-overflow: clip !important; }\n" +
+             "table.sheet-table tr.r-group td { color: #00008B; }\n" +
+             "table.sheet-table tr.r-subtotal td { border-bottom: 1px solid #000; }\n" +
+             "table.sheet-table tr.r-subtotal td:first-child { text-align: left !important; }\n" +
+             "table.sheet-table tr.r-total td { border-bottom: 0; }");
 
-                /* Prevent rows from breaking across pages */
-                .data-table tr {
-                    page-break-inside: avoid;
-                    break-inside: avoid;
-                }
+    table.MetaPair("Branch Name:", branchName, "Till Date:", tillDate);
+    table.MetaRow(Fmt.Labeled("Report Generated On:", generatedOn));
 
-            /* Group header and footer rows – avoid breaking inside */
-            .group-header td,
-            .group-footer td,
-            .grand-total td {
-                page-break-inside: avoid;
-                break-inside: avoid;
-            }
+    table.Header();
 
-            .meta-title td {
-                text-align: center;
-                font-size: 14pt;
-                font-weight: bold;
-                text-decoration: underline;
-                padding: 8px 6px;
-                border-bottom: none;
-            }
+    foreach (var center in rows.GroupBy(row => byCenter ? NullDisplay(row.CollectionCenterName) : "").OrderBy(group => group.Key))
+    {
+        if (byCenter) table.GroupTitle("Collection Center: " + center.Key);
 
-            .meta-row td {
-                padding: 4px 6px;
-                font-size: 9pt;
-                border-bottom: none;
-            }
-
-            .meta-spacer td {
-                height: 6px;
-                border-bottom: none;
-            }
-
-            .group-header td {
-                background-color: #c0c0c0;
-                font-weight: bold;
-                font-size: 9pt;
-                padding: 3px 6px;
-                border-top: 1px solid #999;
-                border-bottom: 1px solid #999;
-                color: #00008B;
-            }
-
-            .group-footer td {
-                border-top: 1px solid #000;
-                border-bottom: 2px solid #000;
-                padding: 3px 6px;
-                font-weight: bold;
-                font-size: 9pt;
-                background-color: #ffffff;
-            }
-
-            .grand-total td {
-                border-top: 2px solid #000;
-                padding: 4px 6px;
-                font-weight: bold;
-                font-size: 9pt;
-                background-color: #f0f0f0;
-            }
-
-            /* Ensure numeric columns align right */
-            .text-right {
-                text-align: right !important;
-            }
-
-            .text-center {
-                text-align: center !important;
-            }
-
-            /* Print adjustments – only for real printing, not needed for PDF generation,
-                       but kept for consistency */
-            @@media print {
-                body {
-                    margin: 0;
-                    padding: 0;
-                }
-            }
-    </style>
-</head>
-
-<body>
-    <div class="report-container">
-
-        @if (!isExcel)
+        foreach (var memberGroup in center.GroupBy(row => byGroup ? NullDisplay(row.MemberGroupName) : "").OrderBy(group => group.Key))
         {
-            @* Partial only shown when showHeader is true (first chunk) *@
-            @if (showHeader)
+            if (byGroup) table.GroupTitle(Indent(byCenter ? 1 : 0) + "Group: " + memberGroup.Key);
+
+            foreach (var savingType in memberGroup.GroupBy(row => NullDisplay(row.SavingType)).OrderBy(group => group.Key))
             {
-                @await Html.PartialAsync("_CommonHeader", Model)
+                var members = savingType.ToList();
+
+                table.GroupTitle(Indent((byCenter ? 1 : 0) + (byGroup ? 1 : 0)) + savingType.Key);
+
+                foreach (var item in members)
+                {
+                    table.Data(
+                        NullDisplay(item.MemberId),
+                        NullDisplay(item.MemberName),
+                        NullDisplay(item.AccountNo),
+                        Fmt.Amount(item.InterestRate),
+                        NullDisplay(item.InterestType),
+                        Fmt.Amount(item.Deposit),
+                        Fmt.Amount(item.Withdraw),
+                        Fmt.Amount(item.Balance),
+                        NullDisplay(item.AccountOpenOnBS));
+                }
+
+                table.SubTotal($"{Fmt.Int(members.Count)}    {savingType.Key}", labelColumns, Totals(members));
             }
+
+            if (byGroup)
+                table.SubTotal($"Group Total: {memberGroup.Key} ({memberGroup.Count()})", labelColumns, Totals(memberGroup.ToList()));
         }
 
-            <table class="data-table">
-                <colgroup>
-                    <col style="width:10%;" />
-                    <col style="width:16%;" />
-                    <col style="width:12%;" />
-                    <col style="width:5%;" />
-                    <col style="width:10%;" />
-                    <col style="width:12%;" />
-                    <col style="width:11%;" />
-                    <col style="width:11%;" />
-                    <col style="width:13%;" />
-                </colgroup>
+        if (byCenter)
+            table.SubTotal($"Center Total: {center.Key} ({center.Count()})", labelColumns, Totals(center.ToList()));
+    }
 
-                <thead>
-                    @if (showHeader)
-                    {
-                        <tr class="meta-title">
-                            <td colspan="9">Saving Account Wise Balance Report</td>
-                        </tr>
-                        <tr class="meta-row">
-                            <td colspan="5"><strong>Branch Name :</strong> @branchName</td>
-                            <td colspan="4" class="text-right"><strong>Till Date :</strong> @tillDate</td>
-                        </tr>
-                        <tr class="meta-row">
-                            <td colspan="9"><strong>Report Generated On :</strong> @generatedOn</td>
-                        </tr>
-                    }
-                    <tr class="meta-spacer"><td colspan="9"></td></tr>
-                    <tr>
-                        <th>Saving Type</th>
-                        <th>Member Name</th>
-                        <th class="text-center">A/C No.</th>
-                        <th>Int%</th>
-                        <th>Int Transfer</th>
-                        <th class="text-right">Deposit</th>
-                        <th class="text-right">Withdraw</th>
-                        <th class="text-right">Balance</th>
-                        <th class="text-center">A/C Opened On</th>
-                    </tr>
-                </thead>
-
-                <tbody>
-                    @foreach (var group in grouped)
-                    {
-                        var groupCount = group.Count();
-                        var groupDeposit = group.Sum(x => x.Deposit);
-                        var groupWithdraw = group.Sum(x => x.Withdraw);
-                        var groupBalance = group.Sum(x => x.Balance);
-
-                        <tr class="group-header">
-                            <td colspan="9">@group.Key</td>
-                        </tr>
-
-                        @foreach (var item in group)
-                        {
-                            <tr>
-                                <td>@item.MemberId</td>
-                                <td>@item.MemberName</td>
-                                <td class="text-center">@item.AccountNo</td>
-                                <td>@item.InterestRate</td>
-                                <td>@item.InterestType</td>
-                                <td class="text-right">@item.Deposit.ToString("N2")</td>
-                                <td class="text-right">@item.Withdraw.ToString("N2")</td>
-                                <td class="text-right">@item.Balance.ToString("N2")</td>
-                                <td class="text-center">@item.AccountOpenOnBS</td>
-                            </tr>
-                        }
-
-                        <tr class="group-footer">
-                            <td>@groupCount</td>
-                            <td></td>
-                            <td class="text-center">@group.Key</td>
-                            <td></td>
-                            <td></td>
-                            <td class="text-right">@groupDeposit.ToString("N2")</td>
-                            <td class="text-right">@groupWithdraw.ToString("N2")</td>
-                            <td class="text-right">@groupBalance.ToString("N2")</td>
-                            <td></td>
-                        </tr>
-                    }
-
-                    <tr class="grand-total">
-                        <td colspan="3"><strong>Grand Total</strong></td>
-                        <td></td>
-                        <td></td>
-                        <td class="text-right"><strong>@totalDeposit.ToString("N2")</strong></td>
-                        <td class="text-right"><strong>@totalWithdraw.ToString("N2")</strong></td>
-                        <td class="text-right"><strong>@totalBalance.ToString("N2")</strong></td>
-                        <td></td>
-                    </tr>
-                </tbody>
-            </table>
-        
-    </div>
-</body>
-</html>
+    if (rows.Count > 0)
+        table.Total($"Grand Total:", labelColumns, Totals(rows));
+}
+@await Html.PartialAsync("_SheetReport", table.Build())

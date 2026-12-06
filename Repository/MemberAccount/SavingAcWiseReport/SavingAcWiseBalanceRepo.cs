@@ -1,218 +1,255 @@
+//using Dapper;
+//using Microsoft.Data.SqlClient;
+//using Microsoft.EntityFrameworkCore;
+//using NexgenCosysReport.DbContext;
+//using NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport;
+//using NexgenCosysReport.Inteface.ServiceInterface.Common;
+//using NexgenCosysReport.Inteface.ServiceInterface.MemberAccount.SavingAcWiseReport;
+//using System.Data;
+//using System.Text.RegularExpressions;
+
+//namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
+//{
+//    public class SavingAcWiseBalanceRepository : ISavingAcWiseBalance
+//    {
+//        private const string SpName = "sp_5_43_GetSavingACWiseBalance";
+//        private static readonly Regex IdList = new(@"^\d+(,\d+)*$", RegexOptions.Compiled);
+
+//        private readonly AppDbContext _context;
+//        private readonly IDateConverterService _dateConverter;
+
+//        public SavingAcWiseBalanceRepository(AppDbContext context, IDateConverterService dateConverter)
+//        {
+//            _context = context;
+//            _dateConverter = dateConverter;
+//        }
+
+//        public async Task<List<SavingAcWiseBalanceResponse>> GetSavingAcWiseBalanceAsync(
+//            SavingAcWiseBalanceRequest request)
+//        {
+//            var accountFilter = BuildAccountFilter(request);
+//            var transactionFilter = accountFilter + await BuildTillDateFilter(request.TillDate);
+
+//            var parameters = new DynamicParameters();
+//            parameters.Add("@SqlFilterExpa", accountFilter);
+//            parameters.Add("@SqlFilterExpt", transactionFilter);
+//            parameters.Add("@SqlFilterExpOrderBy", BuildOrderByFilter(request));
+
+//            await using var connection = new SqlConnection(_context.Database.GetConnectionString());
+
+//            var result = await connection.QueryAsync<SavingAcWiseBalanceResponse>(
+//                SpName,
+//                parameters,
+//                commandType: CommandType.StoredProcedure,
+//                commandTimeout: 180);
+
+//            return result.AsList();
+//        }
+
+//        private static string BuildAccountFilter(SavingAcWiseBalanceRequest request)
+//        {
+//            var filter = string.Empty;
+
+//            if (request.DepositId > 0)
+//                filter += $" And a.SycDepositTypeId = {request.DepositId}";
+
+//            if (request.CollectorId > 0)
+//                filter += $" And a.HurCollectorId = {request.CollectorId}";
+
+//            var branches = (request.BranchSelected ?? string.Empty).Replace(" ", "");
+//            if (branches != "-1")
+//            {
+//                if (!IdList.IsMatch(branches))
+//                    throw new ArgumentException("Invalid branch selection.");
+
+//                filter += $" And a.UsmOfficeId in ({branches})";
+//            }
+
+//            if (request.MemberGroupId > 0)
+//                filter += $" And m.SycMemberGroupId = {request.MemberGroupId}";
+
+//            if (request.CollectionCenterId > 0)
+//                filter += $" And mg.SycCollectionCenterId in ({request.CollectionCenterId})";
+
+//            return filter;
+//        }
+
+//        private async Task<string> BuildTillDateFilter(string? tillDate)
+//        {
+//            if (string.IsNullOrWhiteSpace(tillDate) || tillDate == "-1")
+//                return string.Empty;
+
+//            var tillDateAd = await _dateConverter.BsToAdStringAsync(tillDate);
+//            if (string.IsNullOrEmpty(tillDateAd))
+//                throw new ArgumentException("Invalid till date.");
+
+//            return $" And t.TransactionOn <= '{tillDateAd}' ";
+//        }
+
+//        private static string BuildOrderByFilter(SavingAcWiseBalanceRequest request)
+//        {
+//            var status = request.Status switch
+//            {
+//                "1" => "WHERE MamAccountStatusId IN (1,4,5) ",
+//                "2" => "WHERE MamAccountStatusId IN (2) ",
+//                "3" => "WHERE Balance > 0 ",
+//                "4" => "WHERE MamAccountStatusId IN (4) ",
+//                "5" => "WHERE MamAccountStatusId IN (5) ",
+//                _ => "WHERE MamAccountStatusId IN (1,2,4,5) "
+//            };
+
+//            var key = (request.OrderBy ?? string.Empty).Replace(" ", "").ToLowerInvariant();
+
+//            var orderBy = key switch
+//            {
+//                "membername" => "ORDER BY MemberName",
+//                "memberid" => "ORDER BY substring(MemberId, 1,(len(MemberId)-charindex('-', MemberId))-1), MemberId",
+//                "accountno" => "ORDER BY substring(AccountNo, 1,(len(AccountNo)-charindex('-', AccountNo))-1), AccountNo",
+//                "interestrate" => "ORDER BY InterestRate DESC",
+//                "deposit" => "ORDER BY Deposit DESC",
+//                "withdrawl" or "withdraw" => "ORDER BY Withdraw DESC",
+//                "balance" => "ORDER BY Balance DESC",
+//                _ => string.Empty
+//            };
+
+//            return status + orderBy;
+//        }
+//    }
+//}
+
+
+
+
+
 using Dapper;
-using NexgenCosysReport.DbContext;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using NexgenCosysReport.Inteface.ServiceInterface.Common;
-using System.Data;
-using NexgenCosysReport.Inteface.ServiceInterface.MemberAccount.SavingAcWiseReport;
+using NexgenCosysReport.DbContext;
 using NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport;
+using NexgenCosysReport.Inteface.ServiceInterface.Common;
+using NexgenCosysReport.Inteface.ServiceInterface.MemberAccount.SavingAcWiseReport;
+using System.Data;
+using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
 {
     public class SavingAcWiseBalanceRepository : ISavingAcWiseBalance
     {
+        private const string StoredProcedureName = "sp_5_43_GetSavingACWiseBalance";
+        private static readonly Regex IdList = new(@"^\d+(,\d+)*$", RegexOptions.Compiled);
+
         private readonly AppDbContext _context;
         private readonly IDateConverterService _dateConverter;
+        private readonly ILogger<SavingAcWiseBalanceRepository> _logger;
 
         public SavingAcWiseBalanceRepository(
             AppDbContext context,
-            IDateConverterService dateConverter)
+            IDateConverterService dateConverter,
+            ILogger<SavingAcWiseBalanceRepository> logger)
         {
             _context = context;
             _dateConverter = dateConverter;
+            _logger = logger;
         }
-
-        // ================================================================
-        //  Public entry point
-        // ================================================================
 
         public async Task<List<SavingAcWiseBalanceResponse>> GetSavingAcWiseBalanceAsync(
             SavingAcWiseBalanceRequest request)
         {
-            // Build the three SP filter strings (mirrors legacy BLL method)
-            string sqlFilterExpa = await BuildSqlFilterExpa(request);
-            string sqlFilterExpt = await BuildSqlFilterExpt(request);
-            string sqlFilterExpOrderBy = BuildSqlFilterExpOrderBy(request);
+            var accountFilter = BuildAccountFilter(request);
+            var transactionFilter = accountFilter + await BuildTillDateFilter(request.TillDate);
+            var orderByFilter = BuildOrderByFilter(request);
 
-            var connectionString = _context.Database.GetConnectionString();
-            await using var connection = new SqlConnection(connectionString);
+            _logger.LogInformation(
+                "SavingAcWiseBalance filters. Account: [{AccountFilter}] Transaction: [{TransactionFilter}] OrderBy: [{OrderBy}]",
+                accountFilter, transactionFilter, orderByFilter);
 
             var parameters = new DynamicParameters();
-            parameters.Add("@SqlFilterExpa", sqlFilterExpa);
-            parameters.Add("@SqlFilterExpt", sqlFilterExpt);
-            parameters.Add("@SqlFilterExpOrderBy", sqlFilterExpOrderBy);
+            parameters.Add("@SqlFilterExpa", accountFilter);
+            parameters.Add("@SqlFilterExpt", transactionFilter);
+            parameters.Add("@SqlFilterExpOrderBy", orderByFilter);
+
+            await using var connection = new SqlConnection(_context.Database.GetConnectionString());
 
             var result = await connection.QueryAsync<SavingAcWiseBalanceResponse>(
-                "sp_5_43_GetSavingACWiseBalance",
+                StoredProcedureName,
                 parameters,
                 commandType: CommandType.StoredProcedure,
-                commandTimeout: 120
-            );
+                commandTimeout: 180);
 
-            return result.ToList();
+            return result.AsList();
         }
 
-        // ================================================================
-        //  @SqlFilterExpa  — applied to the no-transaction (account-only)
-        //  arm of the SP's WHERE clause:
-        //    OR (t.AcoTransactionId IS NULL <@SqlFilterExpa>)
-        //
-        //  Filters: DepositType, Collector, Office, MemberGroup, CollectionCenter
-        //  NOTE: TillDate is NOT applied here (no transaction date to compare)
-        // ================================================================
-        private async Task<string> BuildSqlFilterExpa(SavingAcWiseBalanceRequest request)
+        private static string BuildAccountFilter(SavingAcWiseBalanceRequest request)
         {
             var filter = string.Empty;
 
-            // Deposit type
-            if (request.DepositId != -1)
-                filter += $" AND a.SycDepositTypeId = {request.DepositId}";
+            if (request.DepositId > 0)
+                filter += $" And a.SycDepositTypeId = {request.DepositId}";
 
-            // Collector
-            if (request.CollectorId != -1)
-                filter += $" AND a.HurCollectorId = {request.CollectorId}";
+            if (request.CollectorId > 0)
+                filter += $" And a.HurCollectorId = {request.CollectorId}";
 
-            // Branch / office  (comma-separated list)
-            if (!string.IsNullOrWhiteSpace(request.BranchSelected) &&
-                request.BranchSelected != "-1")
+            var branches = (request.BranchSelected ?? string.Empty).Replace(" ", "");
+            if (branches != "-1")
             {
-                filter += $" AND a.UsmOfficeId IN ({request.BranchSelected})";
+                if (!IdList.IsMatch(branches))
+                    throw new ArgumentException("Invalid branch selection.");
+
+                filter += $" And a.UsmOfficeId in ({branches})";
             }
 
-            // Member group
-            if (request.MemberGroupId != -1)
-                filter += $" AND m.SycMemberGroupId = {request.MemberGroupId}";
+            if (request.MemberGroupId > 0)
+                filter += $" And m.SycMemberGroupId = {request.MemberGroupId}";
 
-            // Collection center  (comma-separated list)
-            if (
-                request.CollectionCenterId != -1)
-            {
-                filter += $" AND mg.SycCollectionCenterId IN ({request.CollectionCenterId})";
-            }
-
-            // TillDate is intentionally omitted for @SqlFilterExpa
-            // (accounts with no transactions should still appear)
-            await Task.CompletedTask; // keeps signature async for consistency
-            return filter;
-        }
-
-        // ================================================================
-        //  @SqlFilterExpt  — applied to the transaction arm of the WHERE:
-        //    t.IsActive = 1 AND att.AcoTransactionTypeId IN (...) <@SqlFilterExpt>
-        //
-        //  Filters: DepositType, Collector, TillDate (<=), Office,
-        //           MemberGroup, CollectionCenter
-        // ================================================================
-        private async Task<string> BuildSqlFilterExpt(SavingAcWiseBalanceRequest request)
-        {
-            var filter = string.Empty;
-
-            // Deposit type
-            if (request.DepositId != -1)
-                filter += $" AND a.SycDepositTypeId = {request.DepositId}";
-
-            // Collector
-            if (request.CollectorId != -1)
-                filter += $" AND a.HurCollectorId = {request.CollectorId}";
-
-            // Till date — convert BS ? AD then apply as upper bound
-            if (!string.IsNullOrWhiteSpace(request.TillDate) &&
-                request.TillDate != "-1")
-            {
-                string tillDateAd = await _dateConverter.BsToAdStringAsync(request.TillDate);
-                if (!string.IsNullOrEmpty(tillDateAd))
-                    filter += $" AND t.TransactionOn <= '{tillDateAd}'";
-            }
-
-            // Branch / office
-            if (!string.IsNullOrWhiteSpace(request.BranchSelected) &&
-                request.BranchSelected != "-1")
-            {
-                filter += $" AND a.UsmOfficeId IN ({request.BranchSelected})";
-            }
-
-            // Member group
-            if (request.MemberGroupId != -1)
-                filter += $" AND m.SycMemberGroupId = {request.MemberGroupId}";
-
-            // Collection center
-            if (
-                request.CollectionCenterId != -1)
-            {
-                filter += $" AND mg.SycCollectionCenterId IN ({request.CollectionCenterId})";
-            }
+            if (request.CollectionCenterId > 0)
+                filter += $" And mg.SycCollectionCenterId in ({request.CollectionCenterId})";
 
             return filter;
         }
 
-        // ================================================================
-        //  @SqlFilterExpOrderBy — injected AFTER the GROUP BY in #FINALTEMP.
-        //  Handles the status WHERE clause AND the ORDER BY together,
-        //  exactly as the legacy BLL does.
-        //
-        //  Status mapping (MamAccountStatusId):
-        //    1 ? IN (1,4,5)   [Opened + Suspended + Disabled]
-        //    2 ? IN (2)       [Closed]
-        //    3 ? Balance > 0  [With Balance]
-        //    4 ? IN (4)       [Suspended]
-        //    5 ? IN (5)       [Disabled]
-        //   -1 ? IN (1,2,4,5) [All]
-        //
-        //  Order-by mapping (exact legacy UI label strings):
-        //    "Member Name"   ? ORDER BY MemberName
-        //    "Member Id"     ? ORDER BY substring(MemberId, …), MemberId
-        //    "Account No"    ? ORDER BY substring(AccountNo, …), AccountNo
-        //    "Interest Rate" ? ORDER BY InterestRate DESC
-        //    "Deposit"       ? ORDER BY Deposit DESC
-        //    "Withdrawl"     ? ORDER BY Withdraw DESC  (note legacy typo kept)
-        //    "Balance"       ? ORDER BY Balance DESC
-        //    default         ? ORDER BY MemberName
-        // ================================================================
-        private static string BuildSqlFilterExpOrderBy(SavingAcWiseBalanceRequest request)
+        // webform: cComCalender.NepaliToEnglish(tillDate) -> "And t.TransactionOn <= '<date>'"
+        private async Task<string> BuildTillDateFilter(string? tillDate)
         {
-            // ---- Status WHERE ----
-            string statusClause = request.Status switch
+            if (string.IsNullOrWhiteSpace(tillDate) || tillDate == "-1")
+                return string.Empty;
+
+            // BS date may arrive as 2083-05-25 or 2083/05/25
+            var tillDateAd = await _dateConverter.NepaliToEnglishAsync(tillDate.Trim().Replace('-', '/'));
+
+            // yyyyMMdd is read the same way by SQL Server whatever the language setting
+            var tillDateText = tillDateAd.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+
+            return $" And t.TransactionOn <= '{tillDateText}' ";
+        }
+
+        private static string BuildOrderByFilter(SavingAcWiseBalanceRequest request)
+        {
+            var status = request.Status switch
             {
                 "1" => "WHERE MamAccountStatusId IN (1,4,5) ",
                 "2" => "WHERE MamAccountStatusId IN (2) ",
                 "3" => "WHERE Balance > 0 ",
                 "4" => "WHERE MamAccountStatusId IN (4) ",
                 "5" => "WHERE MamAccountStatusId IN (5) ",
-                _ => "WHERE MamAccountStatusId IN (1,2,4,5) "   // -1 / all
+                _ => "WHERE MamAccountStatusId IN (1,2,4,5) "
             };
 
-            // ---- ORDER BY ----
-            string orderByClause = request.OrderBy switch
+            var key = (request.OrderBy ?? string.Empty).Replace(" ", "").ToLowerInvariant();
+
+            var orderBy = key switch
             {
-                "Member Name" =>
-                    "ORDER BY MemberName",
-
-                "Member Id" =>
-                    // Strips the branch-prefix before the last '-' then sorts numerically
-                    "ORDER BY substring(MemberId, 1,(len(MemberId)-charindex('-', MemberId))-1), MemberId",
-
-                "Account No" =>
-                    "ORDER BY substring(AccountNo, 1,(len(AccountNo)-charindex('-', AccountNo))-1), AccountNo",
-
-                "Interest Rate" =>
-                    "ORDER BY InterestRate DESC",
-
-                "Deposit" =>
-                    "ORDER BY Deposit DESC",
-
-                "Withdrawl" =>          // legacy label kept (note the typo)
-                    "ORDER BY Withdraw DESC",
-
-                "Balance" =>
-                    "ORDER BY Balance DESC",
-
-                _ =>
-                    "ORDER BY MemberName"
+                "membername" => "ORDER BY MemberName",
+                "memberid" => "ORDER BY substring(MemberId, 1,(len(MemberId)-charindex('-', MemberId))-1), MemberId",
+                "accountno" => "ORDER BY substring(AccountNo, 1,(len(AccountNo)-charindex('-', AccountNo))-1), AccountNo",
+                "interestrate" => "ORDER BY InterestRate DESC",
+                "deposit" => "ORDER BY Deposit DESC",
+                "withdrawl" or "withdraw" => "ORDER BY Withdraw DESC",
+                "balance" => "ORDER BY Balance DESC",
+                _ => string.Empty
             };
 
-            return statusClause + orderByClause;
+            return status + orderBy;
         }
     }
-
 }
-
