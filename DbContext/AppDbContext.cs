@@ -81,6 +81,8 @@ public partial class AppDbContext : Microsoft.EntityFrameworkCore.DbContext
 
     public virtual DbSet<SycSmsCategory> SycSmsCategories { get; set; }
 
+    public virtual DbSet<SycDepositMethodType> SycDepositMethodTypes { get; set; }
+
     //==============================================================================
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) { }
 
@@ -964,6 +966,16 @@ public partial class AppDbContext : Microsoft.EntityFrameworkCore.DbContext
             entity.Property(e => e.SmsCategory).HasMaxLength(200);
         });
 
+        modelBuilder.Entity<SycDepositMethodType>(entity =>
+        {
+            entity.HasKey(e => e.SycDepositMethodTypeId).HasName("PK_RegularSavingDepositType");
+
+            entity.ToTable("SycDepositMethodType");
+
+            entity.Property(e => e.SycDepositMethodTypeId).ValueGeneratedNever();
+            entity.Property(e => e.DepositMethodType).HasMaxLength(100);
+            entity.Property(e => e.Description).HasColumnType("ntext");
+        });
 
 
 

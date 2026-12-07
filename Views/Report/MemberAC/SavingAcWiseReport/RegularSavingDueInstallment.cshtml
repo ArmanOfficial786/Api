@@ -1,0 +1,54 @@
+﻿@using NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport
+@using NexgenCosysReport.Services.ReportService.Table
+@model Dictionary<string, object>
+@{
+    Layout = null;
+
+    var rows = (List<RegularSavingDueInstallmentResponse>)Model["Rows"];
+    var request = (RegularSavingDueInstallmentRequest)Model["Request"];
+
+    var branchName = string.IsNullOrWhiteSpace(request.BranchName) ? "All" : request.BranchName;
+    var generatedOn = DateTime.Now.ToString("yyyy/MM/dd");
+
+    string NullDisplay(string? value) => string.IsNullOrWhiteSpace(value) ? "-" : value;
+
+    var table = new ReportTable(Model, title: "Regular/Term Deposit Due Installment Report", sheetName: "RegularSavingDueInstallment");
+
+    table.Column("Member Id", 12)
+         .Column("Member Name", 22)
+         .Column("A/C No.", 15)
+         .Column("Installment Type", 16)
+         .Column("Count", 8, Align.Right)
+         .Column("Installment Amount", 16, Align.Right)
+         .Column("Total Due Amount", 18, Align.Right);
+
+    table.Style(new ReportStyle
+    {
+        ZebraStripes = false,
+        HeaderBackground = "#f2f2f2",
+        TotalBackground = "#fff"
+    })
+         .Sizing(rowMm: 6, headerMm: 7, firstPageExtraMm: 60)
+         .Css(
+             "table.sheet-table tr.r-header th, table.sheet-table tr.r-data td, table.sheet-table tr.r-total td " +
+             "{ font-size: 8pt; line-height: 1.25; padding: 3px 6px; }\n" +
+             "table.sheet-table tr.r-total td { white-space: nowrap; font-weight: 700; }");
+
+    table.MetaPair("Branch Name:", branchName, "Till Date:", request.TillDate);
+    table.MetaRow(Fmt.Labeled("Report Generated On:", generatedOn));
+
+    foreach (var row in rows)
+    {
+        table.Data(
+            NullDisplay(row.MemberId),
+            NullDisplay(row.MemberName),
+            NullDisplay(row.AccountNo),
+            NullDisplay(row.InstallmentType),
+            Fmt.Int(row.InstallmentCount),
+            Fmt.Amount(row.InstallmentAmount),
+            Fmt.Amount(row.TotalAmount));
+    }
+
+ 
+}
+@await Html.PartialAsync("_SheetReport", table.Build())
