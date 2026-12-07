@@ -1,289 +1,154 @@
-﻿@* @using Microsoft.AspNetCore.Html
-@using NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport
-@using NexgenCosysReport.Services.ReportService
-@model Dictionary<string, object>
-@{
-    Layout = null;
-
-    var rows = (Model["Rows"] as List<SavingTypeWiseIndividualBalanceRowDto>) ?? new();
-    var totalDeposit = Model["TotalDeposit"] as decimal? ?? 0;
-    var totalWithdraw = Model["TotalWithdraw"] as decimal? ?? 0;
-    var totalBalance = Model["TotalBalance"] as decimal? ?? 0;
-    var totalOpening = Model["TotalOpening"] as decimal? ?? 0;
-    var fromDate = Model["FromDate"]?.ToString() ?? "";
-    var toDate = Model["ToDate"]?.ToString() ?? "";
-    var branchName = Model["BranchName"]?.ToString() ?? "";
-    var opening = Model["OpeningBalance"] as bool? ?? false;
-    var pct = Model["PercentageBalance"] as bool? ?? false;
-    var byBranch = Model["GroupByBranch"] as bool? ?? false;
-    var byCC = Model["GroupByCollectionCenter"] as bool? ?? false;
-    var byGroup = Model["GroupByMemberGroup"] as bool? ?? false;
-    var generatedOn = DateTime.Now.ToString("yyyy/MM/dd");
-
-    string Amt(decimal v) => v < 0 ? $"({Math.Abs(v):N2})" : v.ToString("N2");
-    string Dash(string? v) => string.IsNullOrWhiteSpace(v) ? "-" : v;
-
-    // ── group by saving type: subtotal per type, accounts underneath ──
-    var groups = rows
-        .GroupBy(r => string.IsNullOrWhiteSpace(r.SavingType) ? "-" : r.SavingType!)
-        .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
-        .Select(g => new
-        {
-            SavingType = g.Key,
-            Count = g.Select(r => r.AccountNo).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().Count(),
-            Opening = g.Sum(r => r.Opening), Deposit = g.Sum(r => r.Deposit),
-            Withdraw = g.Sum(r => r.Withdraw), Balance = g.Sum(r => r.Balance),
-            Branch = g.Select(r => r.BranchName).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)),
-            Center = g.Select(r => r.CollectionCenterName).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)),
-            Grp = g.Select(r => r.MemberGroupName).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)),
-            Accounts = g.ToList()
-        }).ToList();
-
-    var gBal = groups.Sum(g => g.Balance);
-    var gCount = groups.Sum(g => g.Count);
-
-    // ── flat list for pagination: H = group header, A = account, T = grand total ──
-    var lines = new List<(char Kind, int Group, int Item, int Sn)>();
-    var serial = 0;
-    for (var gi = 0; gi < groups.Count; gi++)
-    {
-        lines.Add(('H', gi, -1, 0));
-        for (var ai = 0; ai < groups[gi].Accounts.Count; ai++) lines.Add(('A', gi, ai, ++serial));
-    }
-    if (groups.Count > 0) lines.Add(('T', -1, -1, 0));
-
-    // ── column widths in mm (0 = flexible) ──
-    var widths = new List<double>();
-    if (byBranch) widths.Add(0);
-    if (byCC) widths.Add(0);
-    if (byGroup) widths.Add(0);
-    widths.AddRange(new double[] { 12, 26, 30, 14 });      // S.N., MemberId, AccountNo, Count
-    if (opening) widths.Add(0);
-    widths.AddRange(new double[] { 0, 0, 0 });             // Deposit, Withdrawl, Net Balance
-    if (pct) widths.Add(16);
-
-    Func<int, IHtmlContent> subheader = @<text>
-        <tr class="meta-title"><td colspan="@item">Savings Type Wise Individual Balance Report</td></tr>
-        <tr class="meta-row"><td colspan="@item"><strong>Branch Name :</strong> @branchName</td></tr>
-        <tr class="meta-row">
-            <td colspan="@item">
-                <strong>Report Generated On:</strong> @generatedOn &nbsp;|&nbsp;
-                <strong>From Date :</strong> @fromDate &nbsp;|&nbsp;
-                <strong>To Date :</strong> @toDate
-                @if (opening) { <text>&nbsp;|&nbsp; <strong>With Opening Balance</strong></text> }
-                @if (pct) { <text>&nbsp;|&nbsp; <strong>With Percentage</strong></text> }
-            </td>
-        </tr>
-        <tr class="meta-spacer"><td colspan="@item"></td></tr>
-    </text>;
-
-    Func<int, IHtmlContent> colHeader = @<tr>
-        @if (byBranch) { <th>Branch</th> }
-        @if (byCC) { <th>Collection Center</th> }
-        @if (byGroup) { <th>Member Group</th> }
-        <th>S.N.</th><th>MemberId</th><th>AccountNo</th><th class="text-right">Count</th>
-        @if (opening) { <th class="text-right">Opening</th> }
-        <th class="text-right">Deposit</th><th class="text-right">Withdrawl</th><th class="text-right">Net Balance</th>
-        @if (pct) { <th class="text-right">%</th> }
-    </tr>;
-
-    Func<int, IHtmlContent> row = @<text>
-        @{ var ln = lines[item]; }
-        @if (ln.Kind == 'H')
-        {
-            var grp = groups[ln.Group];
-            <tr class="group-header">
-                @if (byBranch) { <td>@Dash(grp.Branch)</td> }
-                @if (byCC) { <td>@Dash(grp.Center)</td> }
-                @if (byGroup) { <td>@Dash(grp.Grp)</td> }
-                <td colspan="3">@grp.SavingType</td>
-                <td class="text-right">@grp.Count</td>
-                @if (opening) { <td class="text-right">@Amt(grp.Opening)</td> }
-                <td class="text-right">@Amt(grp.Deposit)</td>
-                <td class="text-right">@Amt(grp.Withdraw)</td>
-                <td class="text-right">@Amt(grp.Balance)</td>
-                @if (pct) { <td class="text-right">@(gBal == 0 ? "0.00%" : (grp.Balance / gBal * 100).ToString("F2") + "%")</td> }
-            </tr>
-        }
-        else if (ln.Kind == 'A')
-        {
-            var ac = groups[ln.Group].Accounts[ln.Item];
-            <tr class="detail-row">
-                @if (byBranch) { <td></td> }
-                @if (byCC) { <td></td> }
-                @if (byGroup) { <td></td> }
-                <td class="text-center">@ln.Sn</td>
-                <td><div class="c">@Dash(ac.MemberId)</div></td>
-                <td><div class="c">@Dash(ac.AccountNo)</div></td>
-                <td></td>
-                @if (opening) { <td class="text-right">@Amt(ac.Opening)</td> }
-                <td class="text-right">@Amt(ac.Deposit)</td>
-                <td class="text-right">@Amt(ac.Withdraw)</td>
-                <td class="text-right">@Amt(ac.Balance)</td>
-                @if (pct) { <td></td> }
-            </tr>
-        }
-        else
-        {
-            <tr class="grand-total">
-                @if (byBranch) { <td></td> }
-                @if (byCC) { <td></td> }
-                @if (byGroup) { <td></td> }
-                <td colspan="3">Grand Total</td>
-                <td class="text-right">@gCount</td>
-                @if (opening) { <td class="text-right">@Amt(totalOpening)</td> }
-                <td class="text-right">@Amt(totalDeposit)</td>
-                <td class="text-right">@Amt(totalWithdraw)</td>
-                <td class="text-right">@Amt(totalBalance)</td>
-                @if (pct) { <td class="text-right">100.00%</td> }
-            </tr>
-        }
-    </text>;
-
-    var sheet = new SheetReport
-    {
-        Data = Model,
-        Title = "Savings Type Wise Individual Balance Report",
-        SheetName = "SavingTypeWiseIndividualBalance",
-        Cols = widths.ToArray(),
-        RowCount = lines.Count,
-        Row = row,
-        Subheader = subheader,
-        ColHeader = colHeader,
-        KeepWithNext = i => lines[i].Kind == 'H',   // a group header never ends a page
-        RowMm = 7, HeaderMm = 8, FirstPageExtraMm = 70,
-        EmptyText = "No data found"
-    };
-}
-@await Html.PartialAsync("_SheetReport", sheet) *@
-
-
-
-
-
-@using Microsoft.AspNetCore.Html
+﻿@using Microsoft.AspNetCore.Html
 @using NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport
 @using NexgenCosysReport.Services.ReportService.Table
 @model Dictionary<string, object>
 @{
     Layout = null;
 
-    // ── 1. DATA (set by the controller) ──
-    var accountRows           = (Model["Rows"] as List<SavingTypeWiseIndividualBalanceRowDto>) ?? new();
-    var totalDeposit          = Model["TotalDeposit"] as decimal? ?? 0;
-    var totalWithdraw         = Model["TotalWithdraw"] as decimal? ?? 0;
-    var totalBalance          = Model["TotalBalance"] as decimal? ?? 0;
-    var totalOpening          = Model["TotalOpening"] as decimal? ?? 0;
-    var fromDate              = Model["FromDate"]?.ToString() ?? "";
-    var toDate                = Model["ToDate"]?.ToString() ?? "";
-    var branchName            = Model["BranchName"]?.ToString() ?? "";
-    var showOpeningBalance    = Model["OpeningBalance"] as bool? ?? false;
-    var showPercentage        = Model["PercentageBalance"] as bool? ?? false;
-    var groupByBranch         = Model["GroupByBranch"] as bool? ?? false;
-    var groupByCollectionCenter = Model["GroupByCollectionCenter"] as bool? ?? false;
-    var groupByMemberGroup    = Model["GroupByMemberGroup"] as bool? ?? false;
-    var generatedOn           = DateTime.Now.ToString("yyyy/MM/dd");
+    // ── 1. DATA ──
+    var req = (SavingTypeWiseIndividualBalanceRequest)Model["Request"];
+    var rows = (Model["Rows"] as List<SavingTypeWiseIndividualBalanceRowDto>) ?? new();
 
-    // negative amounts are shown in brackets: (1,234.50)
-    string FormatAmount(decimal amount) => amount < 0 ? $"({Math.Abs(amount):N2})" : amount.ToString("N2");
-    string DashIfEmpty(string? text) => string.IsNullOrWhiteSpace(text) ? "-" : text;
+    var lead = (req.GroupByBranch ? 1 : 0) + (req.GroupByCollectionCenter ? 1 : 0) + (req.GroupByMemberGroup ? 1 : 0);
 
-    // ── group by saving type: group line with totals, accounts underneath ──
-    var savingTypeGroups = accountRows
-        .GroupBy(accountRow => string.IsNullOrWhiteSpace(accountRow.SavingType) ? "-" : accountRow.SavingType!)
-        .OrderBy(rowsOfSavingType => rowsOfSavingType.Key, StringComparer.OrdinalIgnoreCase)
-        .Select(rowsOfSavingType => new
+    // legacy: % is based on Closing when Opening Balance is checked, otherwise on Balance
+    decimal PercentOf(SavingTypeWiseIndividualBalanceRowDto r) => req.OpeningBalance ? r.Closing : r.Balance;
+    var percentBase = rows.Sum(PercentOf);
+
+    string Amount(decimal v) => v < 0 ? $"({Math.Abs(v):N2})" : v.ToString("N2");
+    string Dash(string? s) => string.IsNullOrWhiteSpace(s) ? "-" : s;
+
+    // Group names are sorted like SQL Server / the XtraReport group headers:
+    // case-insensitive, and punctuation ('_', '-', ' ') sorts before letters and digits.
+    // Written by hand so it does not depend on server culture settings.
+    int NameCompare(string? x, string? y)
+    {
+        x ??= ""; y ??= "";
+        var n = Math.Min(x.Length, y.Length);
+        for (var i = 0; i < n; i++)
         {
-            SavingType       = rowsOfSavingType.Key,
-            AccountCount     = rowsOfSavingType.Select(accountRow => accountRow.AccountNo)
-                                               .Where(accountNo => !string.IsNullOrWhiteSpace(accountNo))
-                                               .Distinct().Count(),
-            Opening          = rowsOfSavingType.Sum(accountRow => accountRow.Opening),
-            Deposit          = rowsOfSavingType.Sum(accountRow => accountRow.Deposit),
-            Withdraw         = rowsOfSavingType.Sum(accountRow => accountRow.Withdraw),
-            Balance          = rowsOfSavingType.Sum(accountRow => accountRow.Balance),
-            BranchName       = rowsOfSavingType.Select(accountRow => accountRow.BranchName).FirstOrDefault(name => !string.IsNullOrWhiteSpace(name)),
-            CollectionCenter = rowsOfSavingType.Select(accountRow => accountRow.CollectionCenterName).FirstOrDefault(name => !string.IsNullOrWhiteSpace(name)),
-            MemberGroup      = rowsOfSavingType.Select(accountRow => accountRow.MemberGroupName).FirstOrDefault(name => !string.IsNullOrWhiteSpace(name)),
-            Accounts         = rowsOfSavingType.ToList()
-        }).ToList();
+            var a = x[i]; var b = y[i];
+            if (a == b) continue;
+            var ra = char.IsLetterOrDigit(a) ? 1 : 0;
+            var rb = char.IsLetterOrDigit(b) ? 1 : 0;
+            if (ra != rb) return ra - rb;
+            var ua = char.ToUpperInvariant(a); var ub = char.ToUpperInvariant(b);
+            if (ua != ub) return ua.CompareTo(ub);
+        }
+        return x.Length.CompareTo(y.Length);
+    }
+    var nameComparer = Comparer<string>.Create(NameCompare);
 
-    var sumOfGroupBalances    = savingTypeGroups.Sum(savingTypeGroup => savingTypeGroup.Balance);
-    var totalAccountCount     = savingTypeGroups.Sum(savingTypeGroup => savingTypeGroup.AccountCount);
-    var leadingColumnCount    = (groupByBranch ? 1 : 0) + (groupByCollectionCenter ? 1 : 0) + (groupByMemberGroup ? 1 : 0);   // optional columns before S.N.
+    // Count + amount columns for any set of rows (group line or grand total).
+    // Count = number of rows, same as the legacy report.
+    List<string> Values(List<SavingTypeWiseIndividualBalanceRowDto> g)
+    {
+        var v = new List<string> { g.Count.ToString() };
+        if (req.OpeningBalance) v.Add(Amount(g.Sum(r => r.Opening)));
+        v.Add(Amount(g.Sum(r => r.Deposit)));
+        v.Add(Amount(g.Sum(r => r.Withdraw)));
+        v.Add(Amount(g.Sum(r => r.Balance)));
+        if (req.OpeningBalance) v.Add(Amount(g.Sum(r => r.Closing)));
+        if (req.PercentageBalance)
+            v.Add(percentBase == 0 ? "0.00%" : (g.Sum(PercentOf) / percentBase * 100).ToString("F2") + "%");
+        return v;
+    }
 
-    // ── 2. COLUMNS (optional ones depend on the filters) ──
+    // Grand total values are the longest (bold) text in each numeric column,
+    // so they decide how wide that column must be.
+    var totals = Values(rows);
+
+    // width grows/shrinks with the text: never below the minimum,
+    // 1.3 units per character fits bold digits, +2 spare so nothing is clipped
+    int FitWidth(int minWidth, string longestText) =>
+        Math.Max(minWidth, (int)Math.Ceiling(longestText.Length * 1.3) + 2);
+
+    // ── 2. COLUMNS ──
     var table = new ReportTable(Model,
             title: "Savings Type Wise Individual Balance Report",
             sheetName: "SavingTypeWiseIndividualBalance");
 
-    if (groupByBranch)           table.Column("Branch", 12);
-    if (groupByCollectionCenter) table.Column("Collection Center", 12);
-    if (groupByMemberGroup)      table.Column("Member Group", 12);
-    table.Column("S.N.",      5, Align.Center)
-         .Column("MemberId", 12)
-         .Column("AccountNo", 15)
-         .Column("Count",     7, Align.Right);
-    if (showOpeningBalance)      table.Column("Opening", 12, Align.Right);
-    table.Column("Deposit",     12, Align.Right)
-         .Column("Withdrawl",   12, Align.Right)
-         .Column("Net Balance", 12, Align.Right);
-    if (showPercentage)          table.Column("%", 7, Align.Right);
+    if (req.GroupByBranch) table.Column("Branch", 10);
+    if (req.GroupByCollectionCenter) table.Column("Collection Center", 10);
+    if (req.GroupByMemberGroup) table.Column("Member Group", 10);
+    table.Column("S.N.", 5, Align.Center)
+         .Column("MemberId", 10)
+         .Column("AccountNo", 13)
+         .Column("Count", FitWidth(7, totals[0]), Align.Right);
+
+    // numeric columns, in the same order as Values()
+    var amountHeaders = new List<string>();
+    if (req.OpeningBalance) amountHeaders.Add("Opening");
+    amountHeaders.Add("Deposit");
+    amountHeaders.Add("Withdrawl");
+    amountHeaders.Add("Net Balance");
+    if (req.OpeningBalance) amountHeaders.Add("Closing");
+    if (req.PercentageBalance) amountHeaders.Add("%");
+
+    for (var i = 0; i < amountHeaders.Count; i++)
+    {
+        var minWidth = amountHeaders[i] == "%" ? 7 : 12;
+        table.Column(amountHeaders[i], FitWidth(minWidth, totals[i + 1]), Align.Right);
+    }
 
     table.Sizing(rowMm: 7, headerMm: 8, firstPageExtraMm: 70);
 
     // ── 3. TITLE BLOCK ──
-    table.MetaPair("Branch Name :", branchName, "From Date :", fromDate)
-         .MetaPair("Report Generated On :", generatedOn, "To Date :", toDate);
+    table.MetaPair("Branch Name :", req.BranchName, "From Date :", req.FromDate)
+         .MetaPair("Report Generated On :", DateTime.Now.ToString("yyyy/MM/dd"), "To Date :", req.ToDate);
 
-    // ── 4. ROWS ──
-    var serialNumber = 0;
-    foreach (var savingTypeGroup in savingTypeGroups)
+    // ── 4. GROUP LEVELS: Branch > Collection Center > Member Group > Saving Type ──
+    var levels = new List<Func<SavingTypeWiseIndividualBalanceRowDto, string>>();
+    if (req.GroupByBranch) levels.Add(r => Dash(r.BranchName));
+    if (req.GroupByCollectionCenter) levels.Add(r => Dash(r.CollectionCenterName));
+    if (req.GroupByMemberGroup) levels.Add(r => Dash(r.MemberGroupName));
+    levels.Add(r => Dash(r.SavingType));
+
+    // ── 5. ROWS ──
+    var serial = 0;
+
+    void Emit(List<SavingTypeWiseIndividualBalanceRowDto> source, List<string> path)
     {
-        // group line: optional cells, saving type spanning S.N./MemberId/AccountNo, then the totals
-        var groupCells = new List<ReportCell>();
-        if (groupByBranch)           groupCells.Add(ReportCell.Left(DashIfEmpty(savingTypeGroup.BranchName)));
-        if (groupByCollectionCenter) groupCells.Add(ReportCell.Left(DashIfEmpty(savingTypeGroup.CollectionCenter)));
-        if (groupByMemberGroup)      groupCells.Add(ReportCell.Left(DashIfEmpty(savingTypeGroup.MemberGroup)));
-        groupCells.Add(ReportCell.Left(savingTypeGroup.SavingType, 3));
-        groupCells.Add(ReportCell.Right(savingTypeGroup.AccountCount.ToString()));
-        if (showOpeningBalance)      groupCells.Add(ReportCell.Right(FormatAmount(savingTypeGroup.Opening)));
-        groupCells.Add(ReportCell.Right(FormatAmount(savingTypeGroup.Deposit)));
-        groupCells.Add(ReportCell.Right(FormatAmount(savingTypeGroup.Withdraw)));
-        groupCells.Add(ReportCell.Right(FormatAmount(savingTypeGroup.Balance)));
-        if (showPercentage)
-            groupCells.Add(ReportCell.Right(sumOfGroupBalances == 0
-                ? "0.00%"
-                : (savingTypeGroup.Balance / sumOfGroupBalances * 100).ToString("F2") + "%"));
-        table.GroupBy(groupCells.ToArray());
-
-        // one row per account
-        foreach (var account in savingTypeGroup.Accounts)
+        // Groups are sorted ascending by name at every level (like the XtraReport group headers).
+        // OrderBy is stable, so rows inside a group keep the stored procedure's order
+        // (this is where the Deposit / Withdraw / Balance ordering applies).
+        foreach (var g in source.GroupBy(levels[path.Count]).OrderBy(x => x.Key, nameComparer))
         {
-            var accountValues = new List<string>();
-            for (var columnIndex = 0; columnIndex < leadingColumnCount; columnIndex++) accountValues.Add("");
-            accountValues.Add((++serialNumber).ToString());
-            accountValues.Add(DashIfEmpty(account.MemberId));
-            accountValues.Add(DashIfEmpty(account.AccountNo));
-            accountValues.Add("");                                   // Count is only shown on the group line
-            if (showOpeningBalance) accountValues.Add(FormatAmount(account.Opening));
-            accountValues.Add(FormatAmount(account.Deposit));
-            accountValues.Add(FormatAmount(account.Withdraw));
-            accountValues.Add(FormatAmount(account.Balance));
-            if (showPercentage) accountValues.Add("");
-            table.Data(accountValues.ToArray());
+            var groupRows = g.ToList();
+            var newPath = new List<string>(path) { g.Key };
+            var isLeaf = newPath.Count == levels.Count;
+
+            var cells = new List<ReportCell>();
+            for (var i = 0; i < lead; i++) cells.Add(ReportCell.Left(i < newPath.Count ? newPath[i] : ""));
+            cells.Add(ReportCell.Left(isLeaf ? g.Key : "", 3));
+            cells.AddRange(Values(groupRows).Select(v => ReportCell.Right(v)));
+            table.GroupBy(cells.ToArray());
+
+            if (!isLeaf) { Emit(groupRows, newPath); continue; }
+
+            foreach (var a in groupRows)
+            {
+                var v = new List<string>();
+                for (var i = 0; i < lead; i++) v.Add("");
+                v.Add((++serial).ToString());
+                v.Add(Dash(a.MemberId));
+                v.Add(Dash(a.AccountNo));
+                v.Add("");                                    // Count only on group lines
+                if (req.OpeningBalance) v.Add(Amount(a.Opening));
+                v.Add(Amount(a.Deposit));
+                v.Add(Amount(a.Withdraw));
+                v.Add(Amount(a.Balance));
+                if (req.OpeningBalance) v.Add(Amount(a.Closing));
+                if (req.PercentageBalance) v.Add("");
+                table.Data(v.ToArray());
+            }
         }
     }
 
-    if (savingTypeGroups.Count > 0)
-    {
-        var totalValues = new List<string> { totalAccountCount.ToString() };
-        if (showOpeningBalance) totalValues.Add(FormatAmount(totalOpening));
-        totalValues.Add(FormatAmount(totalDeposit));
-        totalValues.Add(FormatAmount(totalWithdraw));
-        totalValues.Add(FormatAmount(totalBalance));
-        if (showPercentage) totalValues.Add("100.00%");
-        table.Total("Grand Total", leadingColumnCount + 3, totalValues.ToArray());   // label spans the leading columns + S.N./MemberId/AccountNo
-    }
+    Emit(rows, new List<string>());
+
+    // ── 6. GRAND TOTAL ──
+    if (rows.Count > 0)
+        table.Total("Grand Total", lead + 3, totals.ToArray());
 }
 @await Html.PartialAsync("_SheetReport", table.Build())

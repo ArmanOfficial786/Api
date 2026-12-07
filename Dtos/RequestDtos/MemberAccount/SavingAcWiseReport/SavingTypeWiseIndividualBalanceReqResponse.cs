@@ -1,24 +1,23 @@
 ﻿namespace NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport
 {
-
     public class SavingTypeWiseIndividualBalanceRequest
     {
-        public string FromDate { get; set; } = string.Empty;   // Nepali "yyyy/MM/dd"
+        public string FromDate { get; set; } = string.Empty;
         public string ToDate { get; set; } = string.Empty;
-        public string? BranchId { get; set; }                 // comma-separated
+        public string? BranchId { get; set; }
         public string BranchName { get; set; } = "All";
-        public string? CollectionCenterId { get; set; }        // single or multiple
+        public string? CollectionCenterId { get; set; }
         public string? MemberGroupId { get; set; }
         public string? CollectorId { get; set; }
         public string OrderBy { get; set; } = "SavingType";    // SavingType, Deposit, Withdraw, Balance
-        public bool OpeningBalance { get; set; } = false;
-        public bool PercentageBalance { get; set; } = false;
-        public bool GroupByBranch { get; set; } = false;
-        public bool GroupByCollectionCenter { get; set; } = false;
-        public bool GroupByMemberGroup { get; set; } = false;
+        public bool OpeningBalance { get; set; }
+        public bool PercentageBalance { get; set; }
+        public bool GroupByBranch { get; set; }
+        public bool GroupByCollectionCenter { get; set; }
+        public bool GroupByMemberGroup { get; set; }
         public bool ViewDetail { get; set; } = true;
         public bool SameCompanyName { get; set; } = true;
-        public bool VisualReport { get; set; } = false;
+        public bool VisualReport { get; set; }
     }
 
     public class SavingTypeWiseIndividualBalanceRowDto
@@ -35,22 +34,14 @@
         public decimal Withdraw { get; set; }
         public decimal Balance { get; set; }
         public decimal Closing { get; set; }
-        public decimal Percentage { get; set; }  // percentage of total balance
+
     }
 
+    // Totals are calculated in the view from Rows
     public class SavingTypeWiseIndividualBalanceData
     {
         public List<SavingTypeWiseIndividualBalanceRowDto> Rows { get; set; } = new();
-        public decimal TotalOpening { get; set; }
-        public decimal TotalDeposit { get; set; }
-        public decimal TotalWithdraw { get; set; }
-        public decimal TotalBalance { get; set; }
-        public decimal TotalClosing { get; set; }
-        public int TotalRecords { get; set; }
     }
-
-
-
 
     public class SavingTypeWiseIndividualBalanceReqResponse
     {
