@@ -58,7 +58,7 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
             var parameters = new DynamicParameters();
             parameters.Add("@SqlFilterExpTill", tillDate);
             parameters.Add("@SqlFilterExpOffice", branches);
-            parameters.Add("@SqlFilterExpOrderBy", BuildOrderBy(request.OrderBy));
+            parameters.Add("@SqlFilterExpOrderBy", string.Empty);   // sorted in memory by ReportSorter
             parameters.Add("@depositTypeId", request.DepositTypeId);
             parameters.Add("@collectorId", request.CollectorId);
             parameters.Add("@SycDepositMethodTypeId", request.DepositMethodTypeId);
@@ -80,24 +80,6 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
                 commandTimeout: 180);
 
             return rows.AsList();
-        }
-
-        // webform: CMemberAccountManagementReports.GetRegularDueInstallment[WithOutInterest]
-        private static string BuildOrderBy(string? orderBy)
-        {
-            var key = (orderBy ?? string.Empty).Replace(" ", "").ToLowerInvariant();
-
-            return key switch
-            {
-                "membername" => " order by MemberName ",
-                "memberid" => " order by substring(MemberId, 1,(len(MemberId)-charindex('-', MemberId))-1), MemberId  ",
-                "accountno" => " order by substring(AccountNo, 1,(len(AccountNo)-charindex('-', AccountNo))-1), AccountNo",
-                "installmenttype" => " order by InstallmentType ",
-                "installmentamount" => " order by InstallmentAmount DESC",
-                "count" => " order by InstallmentCount DESC",
-                "totaldueamount" => " order by TotalAmount DESC",
-                _ => string.Empty
-            };
         }
     }
 }

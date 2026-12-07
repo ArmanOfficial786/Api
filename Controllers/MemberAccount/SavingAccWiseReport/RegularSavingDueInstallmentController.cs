@@ -68,9 +68,8 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
 
                 var upperFormat = format.ToUpperInvariant();
 
-                var dataKey = ReportCacheKey.ForData(
-                    request, ReportName, userIdClaim, nameof(request.VisualReport));
-                var reportKey = $"{dataKey}_{NPageSetting.CacheTag}";
+                var dataKey   = ReportCacheKey.ForData(request.WithoutOrder(), ReportName, userIdClaim, nameof(request.VisualReport));
+                var reportKey = $"{dataKey}_{request.OrderKey}_{NPageSetting.CacheTag}";
 
                 var cached = await ReportExportHelper.TryServeAsync(
                     reportKey, upperFormat, ReportName, pdfView: request.VisualReport,
@@ -86,12 +85,14 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                 if (data == null)
                     return NotFound(new { success = false, StatusCode = 404, message = "No data found" });
 
+                var rows = ReportSorter.Sort(data, request.OrderBy);
+
                 // this webform page has no "Same Company Name" option: always the company header
                 var headerData = await _headers.GetAsync("", ct);
 
                 var reportData = new Dictionary<string, object>
                 {
-                    { "Rows", data },
+                    { "Rows", rows },
                     { "Request", request },
                     { "HeaderDataSet", headerData },
                     { "Format", upperFormat },
@@ -105,7 +106,7 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
 
                 return await ReportExportHelper.CompleteAsync(
                     html, reportKey, upperFormat, ReportName, pdfView: request.VisualReport,
-                    totalRecords: data.Count,
+                    totalRecords: rows.Count,
                     _jsReportService, _reportFileResponse, _logger, NPageSetting, ct);
             }
             catch (ArgumentException exception)
