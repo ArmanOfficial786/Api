@@ -1,11 +1,12 @@
 using Dapper;
-using NexgenCosysReport.DbContext;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using NexgenCosysReport.Inteface.ServiceInterface.Common;
-using System.Data;
-using NexgenCosysReport.Inteface.ServiceInterface.MemberAccount.SavingAcWiseReport;
+using NexgenCosysReport.DbContext;
 using NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport;
+using NexgenCosysReport.Inteface.ServiceInterface.Common;
+using NexgenCosysReport.Inteface.ServiceInterface.MemberAccount.SavingAcWiseReport;
+using System.Data;
+using System.Text.RegularExpressions;
 
 namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
 {
@@ -14,6 +15,10 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
         private readonly AppDbContext _context;
         private readonly IDateConverterService _dateConverter;
         private readonly ILogger<MemberAccountDetailNoRepository> _logger;
+
+        private const string NoFilter = "-1";
+
+        private static readonly Regex IdListPattern = new(@"^\d+(,\d+)*$", RegexOptions.Compiled);
 
         public MemberAccountDetailNoRepository(
             AppDbContext context,
@@ -31,10 +36,6 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
             using var connection = new SqlConnection(connectionString);
             await connection.OpenAsync();
 
-            // ---- Replicates CMemberAccountManagementReports.GetMemberAccountDetailNoReport exactly ----
-            // The SP accepts exactly 6 params: @SqlFilterExp, @SqlFilterExpTill, @SqlFilterExpOrderBy,
-            // @SqlSavingTypeId, @SqlLoanTypeId, @SqlShareTypeId
-
             var sqlFilterExp = string.Empty;
             var sqlFilterExpTill = string.Empty;
             var sqlFilterExpOrderBy = " WHERE 1=1 ";
@@ -43,25 +44,18 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
             var loanTypeId = ParseIdOrDefault(request.LoanTypeId);
             var shareTypeId = ParseIdOrDefault(request.ShareTypeId);
 
-            // --- Branch/office filter --- ("-1" or SameCompanyName => no filter, matches legacy "")
-            var usmOfficeId = (!request.SameCompanyName && !string.IsNullOrEmpty(request.BranchIds)
-                                && request.BranchIds != "-1")
-                ? request.BranchIds
-                : string.Empty;
-
-            if (usmOfficeId != "")
+            var branchFilter = NormalizeIdList(request.BranchIds);
+            if (branchFilter != NoFilter)
             {
-                sqlFilterExp += " And M.UsmOfficeId in (" + usmOfficeId + ")";
+                sqlFilterExp += " And M.UsmOfficeId in (" + branchFilter + ")";
             }
 
-            // --- Till date (Nepali -> English) ---
-            if (!string.IsNullOrEmpty(request.TillDate) && request.TillDate != "-1")
+            if (!string.IsNullOrEmpty(request.TillDate) && request.TillDate != NoFilter)
             {
                 var tillDateAd = await _dateConverter.NepaliToEnglishAsync(request.TillDate);
                 sqlFilterExpTill = tillDateAd.ToString("MM/dd/yyyy");
             }
 
-            // --- Member type (0=All, 1=Active, 2=Inactive) ---
             if (request.MemberType == 1)
             {
                 if (request.IncludeSaving) sqlFilterExpOrderBy += " AND Saving > 0 ";
@@ -75,9 +69,6 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
                 if (request.IncludeLoan) sqlFilterExpOrderBy += " AND Loan = 0 ";
             }
 
-            // --- Order by (sorted in memory by ReportSorter, no ORDER BY SQL) ---
-            // sqlFilterExpOrderBy contains WHERE conditions but NOT ORDER BY
-
             var parameters = new DynamicParameters();
             parameters.Add("@SqlFilterExp", sqlFilterExp);
             parameters.Add("@SqlFilterExpTill", sqlFilterExpTill);
@@ -86,14 +77,14 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
             parameters.Add("@SqlLoanTypeId", loanTypeId.ToString());
             parameters.Add("@SqlShareTypeId", shareTypeId.ToString());
 
-            // The SP returns one row per member with columns:
-            // MemberId, MemberName, AccountNo, Address, ContactNo/Mobile, Saving, Share, Loan
-            // Map raw column names -> our Dto via a lightweight anonymous read.
+            _logger.LogDebug(
+                "MemberAccountDetailNo filters -> Exp: {Exp} | Till: {Till} | Where: {Where}",
+                sqlFilterExp, sqlFilterExpTill, sqlFilterExpOrderBy);
+
             var rawRows = await connection.QueryAsync(
                 "sp_5_43_GetMemberAccountDetailNoReport",
                 parameters,
-                commandType: CommandType.StoredProcedure
-            );
+                commandType: CommandType.StoredProcedure);
 
             var list = new List<MemberAccountDetailNoRowDto>();
             foreach (var r in rawRows)
@@ -119,6 +110,16 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
                 TotalShare = list.Sum(x => x.Share),
                 TotalLoan = list.Sum(x => x.Loan)
             };
+        }
+
+        private static string NormalizeIdList(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return NoFilter;
+            var trimmed = value.Replace(" ", "");
+            if (trimmed == "0" || trimmed == NoFilter) return NoFilter;
+            if (!IdListPattern.IsMatch(trimmed))
+                throw new ArgumentException("Invalid branch filter.");
+            return trimmed;
         }
 
         private static string? GetString(IDictionary<string, object> dict, string key) =>

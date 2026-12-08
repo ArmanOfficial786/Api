@@ -4,7 +4,7 @@
 @{
     Layout = null;
 
-    var fontSize = "9pt";
+    var fontSize = "8pt";
 
     string Text(string key, string fallback = "") => Model.TryGetValue(key, out var sv) && sv != null ? sv.ToString() ?? fallback : fallback;
     decimal TotalOr(string key, decimal fallback)
@@ -27,11 +27,8 @@
     var generatedOn = DateTime.Now.ToString("yyyy/MM/dd");
 
     var totalRecords = (int)TotalOr("TotalRecords", rows.Count);
-    var totalSaving = TotalOr("TotalSaving", rows.Sum(r => r.Saving));
-    var totalShare = TotalOr("TotalShare", rows.Sum(r => r.Share));
-    var totalLoan = TotalOr("TotalLoan", rows.Sum(r => r.Loan));
 
-    var table = new ReportTable(Model, title: $"{memberType} Member List Report", sheetName: "MemberAccountDetailNo")
+    var table = new ReportTable(Model, title: $"Acitve/Inactive Member List Report", sheetName: "MemberAccountDetailNo")
         .Column("SN", 5, Align.Center)
         .Column("MemberId", 12)
         .Column("Name", 20)
@@ -47,15 +44,16 @@
             HeaderBackground = "#f2f2f2",
             TotalBackground = "#f9f9f9"
         })
-        .Sizing(rowMm: 6, headerMm: 8, firstPageExtraMm: 55)
+        .Sizing(rowMm: 6, headerMm: 7, firstPageExtraMm: 55)
         .Css(
             "table.sheet-table tr.r-header th, table.sheet-table tr.r-data td, table.sheet-table tr.r-total td " +
             "{ font-size: " + fontSize + "; line-height: 1.25; padding: 2px 6px; }\n" +
             "table.sheet-table tr.r-header th { border: 1px solid #ddd; border-top: 2px solid #000; border-bottom: 1px solid #000; }\n" +
             "table.sheet-table tr.r-data td { border: 1px solid #ddd; }");
 
-    table.MetaRow(Fmt.Labeled("Branch Name :", branchName));
-    table.MetaRow(Fmt.Join(Fmt.Labeled("Report Generated On :", generatedOn), Fmt.Labeled("Till Date :", tillDate)));
+    // ── subheader: two lines, one pair each ──
+    table.MetaPair("Branch Name :", branchName, "Till Date :", tillDate)
+         .MetaPair("Member Type :", memberType, "Report Generated On :", generatedOn);
 
     table.Header();
 
@@ -74,6 +72,6 @@
     }
 
     if (rows.Count > 0)
-        table.Total($"Total ({totalRecords})", 5, FormatAmount(totalSaving), FormatAmount(totalShare), FormatAmount(totalLoan));
+        table.Total($"Total Records : {totalRecords}", 8);
 }
 @await Html.PartialAsync("_SheetReport", table.Build())
