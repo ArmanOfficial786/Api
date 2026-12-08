@@ -1,99 +1,128 @@
-﻿@using NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport
+﻿@using System.Globalization
+@using System.Text.RegularExpressions
+@using NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport
 @using NexgenCosysReport.Services.ReportService.Table
 @model Dictionary<string, object>
 @{
     Layout = null;
 
     var fontSize = "9pt";
-    const int ColumnCount = 8;
 
-    string Text(string key, string fallback = "") => Model.TryGetValue(key, out var sv) && sv != null ? sv.ToString() ?? fallback : fallback;
-    int CountOr(string key, int fallback)
+    string Text(string key) => Model.TryGetValue(key, out var v) && v != null ? v.ToString() ?? "" : "";
+    string Show(string? value) => string.IsNullOrWhiteSpace(value) ? "" : value.Trim();
+
+    // "2080/04/23 1:43:02 PM" -> "1:43:02 PM"
+    string TimePart(string? value)
     {
-        if (Model.TryGetValue(key, out var cv) && cv != null)
-        {
-            var iv = Convert.ToInt32(cv);
-            if (iv != 0) return iv;
-        }
-        return fallback;
+        if (string.IsNullOrWhiteSpace(value)) return "";
+
+        var text = value.Trim();
+
+        if (DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+            return parsed.ToString("h:mm:ss tt", CultureInfo.InvariantCulture);
+
+        // not parseable as a date (for example a BS day of 32): strip the leading date
+        return Regex.Replace(text, @"^\s*\d{4}[/\-]\d{1,2}[/\-]\d{1,2}\s*", "").Trim();
     }
-    string NullDisplay(object? value) => value == null || string.IsNullOrWhiteSpace(value.ToString()) ? "" : value.ToString()!;
 
     var rows = (Model["Rows"] as List<DepositUnverifiedRowDto>) ?? new List<DepositUnverifiedRowDto>();
 
     var fromDate = Text("FromDate");
     var toDate = Text("ToDate");
-    var branchName = Text("BranchName");
-    var reportType = Text("ReportType");
-    var orderBy = Text("OrderBy");
+    var branchName = string.IsNullOrWhiteSpace(Text("BranchName")) ? "All" : Text("BranchName");
+    var reportType = Text("ReportType").Trim().ToUpperInvariant();
+    var isUnverified = reportType == "U";
     var generatedOn = DateTime.Now.ToString("yyyy/MM/dd");
 
-    var reportTypeLabel = reportType switch
+    var title = reportType switch
     {
-        "V" => "Verified",
-        "U" => "Unverified",
-        _ => "All"
+        "V" => "Deposit Accounts Verification Report",
+        "U" => "Deposit Accounts Unverified Report",
+        _ => "Deposit Accounts Verified / Unverified Report"
     };
 
-    var totalRecords = CountOr("TotalRecords", rows.Count);
-    var verifiedCount = CountOr("VerifiedCount", rows.Count(r => r.IsVerified));
-    var unverifiedCount = CountOr("UnverifiedCount", rows.Count(r => !r.IsVerified));
+    var table = new ReportTable(Model, title: title, sheetName: "DepositUnverified");
 
-    var table = new ReportTable(Model, title: $"Deposit Statement {reportTypeLabel} Report", sheetName: "DepositUnverified")
-        .Column("S.No", 5, Align.Center)
-        .Column("Member Id", 12)
-        .Column("Member Name", 18)
-        .Column("Account No", 13)
-        .Column("Verified Date", 13)
-        .Column("Verified P-Book Till", 14)
-        .Column("Verified By", 13)
-        .Column("Collector", 12)
-        .NoColumnHeader()
-        .Style(new ReportStyle
-        {
-            ZebraStripes = false,
-            HeaderBackground = "#f2f2f2",
-            TotalBackground = "#f9f9f9"
-        })
-        .Sizing(rowMm: 6, headerMm: 8, firstPageExtraMm: 60)
-        .Css(
-            "table.sheet-table tr.r-header th, table.sheet-table tr.r-data td, table.sheet-table tr.r-total td " +
-            "{ font-size: " + fontSize + "; line-height: 1.25; padding: 2px 6px; }\n" +
-            "table.sheet-table tr.r-header th { border: 1px solid #ccc; border-top: 2px solid #000; border-bottom: 1px solid #000; }\n" +
-            "table.sheet-table tr.r-data td { border: 1px solid #ccc; }\n" +
-            "table.sheet-table tr.r-data td.verified { color: #196f3d; }\n" +
-            "table.sheet-table tr.r-data td.unverified { color: #b03a2e; }\n" +
-            "table.sheet-table tr.r-data td.summary-cell { border: 0; font-weight: bold; }");
+    if (isUnverified)
+    {
+        table.Column("S.No", 5)
+             .Column("Member Id", 12)
+             .Column("Member Name", 18)
+             .Column("Account No", 13)
+             .Column("Opened Date", 11)
+             .Column("Address", 18)
+             .Column("Contact", 13)
+             .Column("Collector", 12);
+    }
+    else
+    {
+        table.Column("S.No", 5)
+             .Column("Member Id", 12)
+             .Column("Member Name", 20)
+             .Column("Account No", 13)
+             .Column("Passbook Verify Till", 14)
+             .Column("Verified Date", 12)
+             .Column("Verified Time", 11)
+             .Column("Verified By", 13);
+    }
 
-    table.MetaRow(Fmt.Join(Fmt.Labeled("Branch:", branchName), Fmt.Labeled("Order By:", orderBy)));
-    table.MetaRow(Fmt.Join(Fmt.Labeled("From:", fromDate), Fmt.Labeled("To:", toDate)));
-    table.MetaRow(Fmt.Labeled("Generated:", generatedOn));
+    const int columnCount = 8;
+
+    table.NoColumnHeader()
+         .Style(new ReportStyle
+         {
+             ZebraStripes = false,
+             HeaderBackground = "#fff",
+             TotalBackground = "#fff"
+         })
+         .Sizing(rowMm: 6, headerMm: 8, firstPageExtraMm: 60)
+         .Css(
+             "table.sheet-table tr.r-header th, table.sheet-table tr.r-data td, table.sheet-table tr.r-total td " +
+             "{ font-size: " + fontSize + "; line-height: 1.25; padding: 2px 6px; vertical-align: top; }\n" +
+             "table.sheet-table tr.r-header th { border-top: 1px solid #000; border-bottom: 1px solid #000; white-space: normal; }\n" +
+             "table.sheet-table tr.r-data { height: auto !important; }\n" +
+             "table.sheet-table tr.r-data td { border: 0; background: #fff; }\n" +
+             "table.sheet-table tr.r-total td { border-top: 1px solid #000; border-bottom: 0; font-weight: bold; }\n" +
+             // long text wraps onto extra lines instead of being cut
+             "table.sheet-table td div.c, table.sheet-table th div.c " +
+             "{ display: block !important; -webkit-line-clamp: unset !important; max-height: none !important; " +
+             "overflow: visible !important; white-space: normal !important; overflow-wrap: anywhere; word-break: break-word; }");
+
+    table.MetaPair("Branch Name :", branchName, "From Date :", fromDate)
+         .MetaPair("Report Generated On :", generatedOn, "To Date :", toDate);
 
     table.Header();
 
     var sn = 0;
     foreach (var row in rows)
     {
-        table.Data(
-            ReportCell.Center((++sn).ToString()),
-            ReportCell.Left(NullDisplay(row.MemberId)),
-            ReportCell.Left(NullDisplay(row.MemberName)),
-            ReportCell.Left(NullDisplay(row.AccountNo)),
-            new ReportCell(NullDisplay(row.VerifiedDate), Align.Left, 1, row.IsVerified ? "verified" : null),
-            ReportCell.Left(NullDisplay(row.VerifiedTill)),
-            ReportCell.Left(NullDisplay(row.VerifiedBy)),
-            ReportCell.Left(NullDisplay(row.CollectorName)));
+        if (isUnverified)
+        {
+            table.Data(
+                (++sn).ToString(),
+                Show(row.MemberId),
+                Show(row.MemberName),
+                Show(row.AccountNo),
+                Show(row.AccountOpenDate),
+                Show(row.Address),
+                Show(row.Contact),
+                Show(row.CollectorName));
+        }
+        else
+        {
+            table.Data(
+                (++sn).ToString(),
+                Show(row.MemberId),
+                Show(row.MemberName),
+                Show(row.AccountNo),
+                Show(row.VerifiedTill),
+                Show(row.VerifiedDate),
+                TimePart(row.VerifiedTime),
+                Show(row.VerifiedBy));
+        }
     }
 
     if (rows.Count > 0)
-    {
-        table.Total("Total Records", ColumnCount - 1, totalRecords.ToString());
-        table.Data(
-            new ReportCell("Verified", Align.Right, ColumnCount - 1, "summary-cell"),
-            new ReportCell(verifiedCount.ToString(), Align.Left, 1, "summary-cell verified"));
-        table.Data(
-            new ReportCell("Unverified", Align.Right, ColumnCount - 1, "summary-cell"),
-            new ReportCell(unverifiedCount.ToString(), Align.Left, 1, "summary-cell unverified"));
-    }
+        table.Total("Total Records", columnCount - 1, rows.Count.ToString());
 }
 @await Html.PartialAsync("_SheetReport", table.Build())
