@@ -1,4 +1,4 @@
-﻿@using NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport
+﻿@* @using NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport
 @using NexgenCosysReport.Services.ReportService.Table
 @model Dictionary<string, object>
 @{
@@ -104,6 +104,125 @@
         if (showDepositCol) totalValues.Add(FormatAmount(totalDeposit));
         if (showWithdrawCol) totalValues.Add(FormatAmount(totalWithdraw));
         totalValues.Add("");
+        table.Total($"Total ({totalRecords})", 3, totalValues.ToArray());
+    }
+}
+@await Html.PartialAsync("_SheetReport", table.Build()) *@
+
+
+
+@using NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport
+@using NexgenCosysReport.Services.ReportService.Table
+@model Dictionary<string, object>
+@{
+    Layout = null;
+
+    var fontSize = "9pt";
+
+    string Text(string key, string fallback = "") => Model.TryGetValue(key, out var sv) && sv != null ? sv.ToString() ?? fallback : fallback;
+    decimal TotalOr(string key, decimal fallback)
+    {
+        if (Model.TryGetValue(key, out var tv) && tv != null)
+        {
+            var dv = Convert.ToDecimal(tv);
+            if (dv != 0) return dv;
+        }
+        return fallback;
+    }
+    string NullDisplay(object? value) => value == null || string.IsNullOrWhiteSpace(value.ToString()) ? "" : value.ToString()!;
+    string FormatAmount(decimal amt) => amt == 0 ? "" : amt.ToString("N2");   // a zero amount prints blank on a detail line
+
+    var rows = (Model["Rows"] as List<DepositWithdrawMaxAmountRowDto>) ?? new List<DepositWithdrawMaxAmountRowDto>();
+
+    var fromDate = Text("FromDate");
+    var toDate = Text("ToDate");
+    var branchName = Text("BranchName", "All");
+    var transactionTypeValue = Model.TryGetValue("TransactionTypeValue", out var tt) && tt != null ? Convert.ToInt32(tt) : 3;
+    var amount = Model.TryGetValue("Amount", out var am) && am != null ? Convert.ToDecimal(am) : 0m;
+    var generatedOn = DateTime.Now.ToString("yyyy/MM/dd");
+
+    // webform: 1 = Deposit, 2 = Withdraw, anything else = Both
+    var reportTitle = transactionTypeValue switch
+    {
+        1 => "Deposit Maximum Detail Report",
+        2 => "Withdraw Maximum Detail Report",
+        _ => "Deposit/Withdraw Maximum Detail Report"
+    };
+
+    var showDepositCol = transactionTypeValue != 2;
+    var showWithdrawCol = transactionTypeValue != 1;
+    var columnCount = 4 + (showDepositCol ? 1 : 0) + (showWithdrawCol ? 1 : 0);
+
+    var totalRecords = (int)TotalOr("TotalRecords", rows.Count);
+    var totalDeposit = TotalOr("TotalDeposit", rows.Sum(r => r.DepositAmount));
+    var totalWithdraw = TotalOr("TotalWithdraw", rows.Sum(r => r.WithdrawAmount));
+
+    // ── columns ──
+    var table = new ReportTable(Model, title: reportTitle, sheetName: "DepositWithdrawMaximumAmountRange")
+        .Column("Member Id", 15)
+        .Column("Member Name", 25)
+        .Column("Account", 20);
+    if (showDepositCol) table.Column("Deposit", 17, Align.Right);
+    if (showWithdrawCol) table.Column("Withdraw", 17, Align.Right);
+    table.Column("Date", 16);
+
+    table.Style(new ReportStyle
+        {
+            ZebraStripes = false,
+            HeaderBackground = "#f2f2f2",
+            GroupBackground = "#fff",
+            TotalBackground = "#f9f9f9"
+        })
+        .Sizing(rowMm: 6, headerMm: 8, firstPageExtraMm: 60)
+        .Css(
+            "table.sheet-table tr.r-header th, table.sheet-table tr.r-data td, table.sheet-table tr.r-group td, " +
+            "table.sheet-table tr.r-total td " +
+            "{ font-size: " + fontSize + "; line-height: 1.25; padding: 2px 6px; }\n" +
+            "table.sheet-table tr.r-header th { border: 1px solid #ddd; border-top: 2px solid #000; border-bottom: 1px solid #000; }\n" +
+            "table.sheet-table tr.r-group td { border: 1px solid #ddd; border-bottom: 0; padding-top: 8px; }\n" +
+            "table.sheet-table tr.r-data td { border: 1px solid #ddd; border-top: 0; }\n" +
+            "table.sheet-table tr.r-data td.particulars-text { padding-left: 15px; font-style: italic; color: #333; }");
+
+    // ── title block: MetaPair puts one item on the left and one on the right ──
+    table.MetaPair("Branch Name :", branchName, "Report Generated On :", generatedOn);
+    table.MetaPair("From Date :", fromDate, "To Date :", toDate);
+    table.Meta("Amount :", amount.ToString("N2"));
+
+    // ── rows: one group line per member, then that member's transactions ──
+    // GroupBy keeps the order of the sorted rows, so the member list follows the chosen "Order By"
+    foreach (var member in rows.GroupBy(r => r.MemberId ?? ""))
+    {
+        var first = member.First();
+
+        table.GroupBy(
+            ReportCell.Left(NullDisplay(first.MemberId)),
+            ReportCell.Left(NullDisplay(first.MemberName)),
+            ReportCell.Left("", columnCount - 2));
+
+        foreach (var row in member)
+        {
+            var cells = new List<ReportCell>
+            {
+                ReportCell.Left(""),
+                new ReportCell(NullDisplay(row.Particulars), Align.Left, 1, "particulars-text"),
+                ReportCell.Left(NullDisplay(row.AccountNo))
+            };
+            if (showDepositCol) cells.Add(ReportCell.Right(FormatAmount(row.DepositAmount)));
+            if (showWithdrawCol) cells.Add(ReportCell.Right(FormatAmount(row.WithdrawAmount)));
+            cells.Add(ReportCell.Left(NullDisplay(row.TransactionDateBs)));
+
+            table.Data(cells.ToArray());
+        }
+    }
+
+    // label spans the first 3 columns; the totals fill the Deposit / Withdraw columns; the Date column stays empty
+    if (rows.Count > 0)
+    {
+        var totalValues = new List<string>();
+        if (showDepositCol) totalValues.Add(totalDeposit.ToString("N2"));
+        if (showWithdrawCol) totalValues.Add(totalWithdraw.ToString("N2"));
+        totalValues.Add("");
+
         table.Total($"Total ({totalRecords})", 3, totalValues.ToArray());
     }
 }
