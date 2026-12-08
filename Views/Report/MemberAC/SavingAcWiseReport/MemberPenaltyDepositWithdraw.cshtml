@@ -6,63 +6,83 @@
 
     var fontSize = "9pt";
 
-    string Text(string key, string fallback = "") => Model.TryGetValue(key, out var sv) && sv != null ? sv.ToString() ?? fallback : fallback;
-    decimal TotalOr(string key, decimal fallback)
-    {
-        if (Model.TryGetValue(key, out var tv) && tv != null)
-        {
-            var dv = Convert.ToDecimal(tv);
-            if (dv != 0) return dv;
-        }
-        return fallback;
-    }
-    string NullDisplay(object? value) => value == null || string.IsNullOrWhiteSpace(value.ToString()) ? "" : value.ToString()!;
-    string FormatAmount(decimal amt) => amt == 0 ? "" : amt.ToString("N2");
+    string Text(string key) => Model.TryGetValue(key, out var v) && v != null ? v.ToString() ?? "" : "";
+    string Show(string? value) => string.IsNullOrWhiteSpace(value) ? "" : value.Trim();
+    string Amount(decimal value) => value.ToString("N2");
 
     var rows = (Model["Rows"] as List<MemberPenaltyDepositWithdrawRowDto>) ?? new List<MemberPenaltyDepositWithdrawRowDto>();
 
-    var branchName = Text("BranchName");
+    var fromDate = Text("FromDate");
+    var toDate = Text("ToDate");
+    var branchName = string.IsNullOrWhiteSpace(Text("BranchName")) ? "All" : Text("BranchName");
     var generatedOn = DateTime.Now.ToString("yyyy/MM/dd");
 
-    var totalPenalty = TotalOr("TotalPenalty", rows.Sum(r => r.PenaltyAmount));
+    // 1 = Penalty, 2 = Deposit, 3 = Withdraw, 4 = Balance
+    var transactionType = Model.TryGetValue("TransactionTypeValue", out var tv) && tv != null ? Convert.ToInt32(tv) : 1;
 
-    var table = new ReportTable(Model, title: "Member Penalty Report", sheetName: "MemberPenaltyReport")
-        .Column("SN", 5, Align.Center)
-        .Column("Member Id", 18)
-        .Column("Member Name", 22)
-        .Column("Address", 18)
-        .Column("Contact", 22)
-        .Column("Penalty", 15, Align.Right)
-        .Style(new ReportStyle
-        {
-            ZebraStripes = false,
-            HeaderBackground = "#f0f0f0",
-            TotalBackground = "#fff"
-        })
-        .Sizing(rowMm: 7, headerMm: 8, firstPageExtraMm: 55)
-        .Css(
-            "table.sheet-table tr.r-header th, table.sheet-table tr.r-data td, table.sheet-table tr.r-total td " +
-            "{ font-size: " + fontSize + "; line-height: 1.25; padding: 4px 8px; }\n" +
-            "table.sheet-table tr.r-header th { border: 1px solid #000; border-top: 2px solid #000; }\n" +
-            "table.sheet-table tr.r-data td { border: 1px solid #000; border-bottom: 1px solid #ddd; }\n" +
-            "table.sheet-table tr.r-total td { border-left: 1px solid #000; border-right: 1px solid #000; padding: 6px 8px; }");
+    // the report shows only the column of the selected type
+    var amountLabel = transactionType switch
+    {
+        2 => "Deposit",
+        3 => "Withdraw",
+        4 => "Balance",
+        _ => "Penalty"
+    };
 
-    table.MetaRow(Fmt.Labeled("Branch Name:", branchName));
-    table.MetaRow(Fmt.Labeled("Report Generated On:", generatedOn));
+    decimal AmountOf(MemberPenaltyDepositWithdrawRowDto r) => transactionType switch
+    {
+        2 => r.DepositAmount,
+        3 => r.WithdrawAmount,
+        4 => r.BalanceAmount,
+        _ => r.PenaltyAmount
+    };
+
+    var title = $"Member {amountLabel} Report";
+
+    var table = new ReportTable(Model, title: title, sheetName: "Member" + amountLabel);
+
+    table.Column("SN", 6, Align.Center)
+         .Column("Member Id", 16)
+         .Column("Member Name", 22)
+         .Column("Address", 20)
+         .Column("Contact", 20)
+         .Column(amountLabel, 16, Align.Right);
+
+    const int labelColumns = 5;   // SN, Member Id, Member Name, Address, Contact
+
+    table.NoColumnHeader()
+         .Style(new ReportStyle
+         {
+             ZebraStripes = false,
+             HeaderBackground = "#fff",
+             TotalBackground = "#fff"
+         })
+         .Sizing(rowMm: 6, headerMm: 8, firstPageExtraMm: 60)
+         .Css(
+             "table.sheet-table tr.r-header th, table.sheet-table tr.r-data td, table.sheet-table tr.r-total td " +
+             "{ font-size: " + fontSize + "; line-height: 1.25; padding: 2px 6px; vertical-align: top; }\n" +
+             "table.sheet-table tr.r-header th { border-top: 1px solid #000; border-bottom: 1px solid #000; }\n" +
+             "table.sheet-table tr.r-data td { border: 0; background: #fff; }\n" +
+             "table.sheet-table tr.r-total td { border-top: 1px solid #000; border-bottom: 0; font-weight: bold; }");
+
+    table.MetaPair("Branch Name :", branchName, "From Date :", fromDate)
+         .MetaPair("Report Generated On :", generatedOn, "To Date :", toDate);
+
+    table.Header();
 
     var sn = 0;
     foreach (var row in rows)
     {
         table.Data(
-            ReportCell.Center((++sn).ToString()),
-            ReportCell.Left(NullDisplay(row.MemberId)),
-            ReportCell.Left(NullDisplay(row.MemberName)),
-            ReportCell.Left(NullDisplay(row.Address)),
-            ReportCell.Left(NullDisplay(row.Contact)),
-            ReportCell.Right(FormatAmount(row.PenaltyAmount)));
+            (++sn).ToString(),
+            Show(row.MemberId),
+            Show(row.MemberName),
+            Show(row.Address),
+            Show(row.Contact),
+            Amount(AmountOf(row)));
     }
 
     if (rows.Count > 0)
-        table.Total("Total:", 5, FormatAmount(totalPenalty));
+        table.Total("Total :", labelColumns, Amount(rows.Sum(r => AmountOf(r))));
 }
 @await Html.PartialAsync("_SheetReport", table.Build())

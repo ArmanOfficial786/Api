@@ -46,15 +46,6 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
             _reportFileResponse = reportFileResponse;
         }
 
-        private static string GetTransactionTypeLabel(int type) => type switch
-        {
-            1 => "Penalty",
-            2 => "Deposit",
-            3 => "Withdraw",
-            4 => "Balance",
-            _ => "Penalty"
-        };
-
         [HttpPost]
         public async Task<IActionResult> GenerateReport(
             [FromBody] MemberPenaltyDepositWithdrawRequest request,
@@ -65,19 +56,23 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
             {
                 var userIdClaim = User.FindFirst("UserId")?.Value ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
                 if (string.IsNullOrEmpty(userIdClaim) || !long.TryParse(userIdClaim, out _))
-                    return NotFound(new { success = false, StatusCode = 401, message = "Unauthorized" });
+                    return Unauthorized(new { success = false, StatusCode = 401, message = "Unauthorized" });
 
-                if (request == null)
+                if (request == null || !ModelState.IsValid)
                     return BadRequest(new { success = false, StatusCode = 400, message = "Invalid request" });
 
-                if (string.IsNullOrEmpty(request.FromDate) || request.FromDate == "-1")
+                if (string.IsNullOrWhiteSpace(request.FromDate) || request.FromDate == "-1")
                     return BadRequest(new { success = false, StatusCode = 400, message = "From Date is required" });
 
-                if (string.IsNullOrEmpty(request.ToDate) || request.ToDate == "-1")
+                if (string.IsNullOrWhiteSpace(request.ToDate) || request.ToDate == "-1")
                     return BadRequest(new { success = false, StatusCode = 400, message = "To Date is required" });
 
-                if ((string.IsNullOrEmpty(request.BranchIds) || request.BranchIds == "-1") && !request.SameCompanyName)
-                    return BadRequest(new { success = false, StatusCode = 400, message = "Please select Branch Office" });
+                // WebForms: "select Branch Office"
+                if (string.IsNullOrWhiteSpace(request.BranchIds))
+                    return BadRequest(new { success = false, StatusCode = 400, message = "select Branch Office" });
+
+                if (request.TransactionType is < 1 or > 4)
+                    return BadRequest(new { success = false, StatusCode = 400, message = "Invalid report type" });
 
                 if (request.Amount < 0)
                     return BadRequest(new { success = false, StatusCode = 400, message = "Amount must be greater than or equal to 0" });
@@ -95,14 +90,8 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                     _jsReportService, _reportFileResponse, _logger, page, ct);
                 if (cached != null) return cached;
 
-                var branchIdForHeader = !request.SameCompanyName
-                    && !string.IsNullOrEmpty(request.BranchIds)
-                    && request.BranchIds != "-1"
-                    && !request.BranchIds.Contains(',')
-                        ? request.BranchIds
-                        : "";
-
-                var headerTask = _headers.GetAsync(branchIdForHeader, ct);
+                // The WebForms report is created without a branch, so it always prints the company header
+                var headerTask = _headers.GetAsync("", ct);
                 var dataTask = _dataCache.GetOrLoadAsync(dataKey, async () =>
                 {
                     var loaded = await _penaltyDepositWithdrawService.GetMemberPenaltyDepositWithdrawReport(request);
@@ -114,26 +103,20 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
 
                 var data = await dataTask;
                 if (data == null)
-                    return NotFound(new { success = false, StatusCode = 400, message = "No data found" });
+                    return NotFound(new { success = false, StatusCode = 404, message = "No data found" });
 
                 // sorts a COPY: the cached list is shared between requests
                 var rows = ReportSorter.Sort(data.Rows, request.OrderBy);
 
+                // totals are calculated in the view from Rows
                 var reportData = new Dictionary<string, object>
                 {
                     { "Rows", rows },
-                    { "TotalRecords", rows.Count },
-                    { "TotalPenalty", data.TotalPenalty },
-                    { "TotalDeposit", data.TotalDeposit },
-                    { "TotalWithdraw", data.TotalWithdraw },
-                    { "TotalBalance", data.TotalBalance },
                     { "HeaderDataSet", await headerTask },
                     { "FromDate", request.FromDate },
                     { "ToDate", request.ToDate },
-                    { "BranchName", request.SameCompanyName ? "Same Company" : (request.BranchName ?? "") },
-                    { "TransactionType", GetTransactionTypeLabel(request.TransactionType) },
+                    { "BranchName", string.IsNullOrWhiteSpace(request.BranchName) ? "All" : request.BranchName },
                     { "TransactionTypeValue", request.TransactionType },
-                    { "Amount", request.Amount },
                     { "VisualReport", request.VisualReport },
                     { "Format", upperFormat },
                     { "PageSetting", page }
@@ -150,8 +133,13 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
 
                 return await ReportExportHelper.CompleteAsync(
                     html, reportKey, upperFormat, ReportName, pdfView: request.VisualReport,
-                    totalRecords: data.Rows.Count,
+                    totalRecords: rows.Count,
                     _jsReportService, _reportFileResponse, _logger, page, ct);
+            }
+            catch (ArgumentException ex)
+            {
+                // missing branch, wrong date, invalid id list
+                return BadRequest(new { success = false, StatusCode = 400, message = ex.Message });
             }
             catch (Exception ex)
             {
