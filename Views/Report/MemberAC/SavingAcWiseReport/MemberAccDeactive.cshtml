@@ -4,7 +4,7 @@
 @{
     Layout = null;
 
-    var fontSize = "9pt";
+    var fontSize = "8pt";
     const int ColumnCount = 10;
 
     string Text(string key, string fallback = "") => Model.TryGetValue(key, out var sv) && sv != null ? sv.ToString() ?? fallback : fallback;
@@ -34,7 +34,7 @@
     var totalRecords = (int)TotalOr("TotalRecords", rows.Count);
     var totalBalance = rows.Sum(r => r.Balance);
 
-    var table = new ReportTable(Model, title: $"{statusLabel} Saving Account Detail Report", sheetName: "MemberAccountDeactive")
+    var table = new ReportTable(Model, title: $"{statusLabel} Active/Inactive Member Account", sheetName: "MemberAccountDeactive")
         .Column("SN", 4)
         .Column("MemberId", 9)
         .Column("Name", 13)
@@ -52,7 +52,7 @@
             HeaderBackground = "#f2f2f2",
             TotalBackground = "#f9f9f9"
         })
-        .Sizing(rowMm: 6, headerMm: 8, firstPageExtraMm: 60)
+        .Sizing(rowMm: 6, headerMm: 7, firstPageExtraMm: 60)
         .Css(
             "table.sheet-table tr.r-header th, table.sheet-table tr.r-data td, table.sheet-table tr.r-total td " +
             "{ font-size: " + fontSize + "; line-height: 1.25; padding: 2px 6px; }\n" +
@@ -84,6 +84,6 @@
     }
 
     if (rows.Count > 0)
-        table.Total($"Total Records: {totalRecords}", 8, FormatAmount(totalBalance), "");
+       table.Total($"Total Records: {totalRecords}", ColumnCount);
 }
 @await Html.PartialAsync("_SheetReport", table.Build())

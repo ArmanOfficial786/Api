@@ -25,7 +25,7 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
         private readonly ILogger<MemberAccountDeactiveController> _logger;
         private readonly IReportFileResponse _reportFileResponse;
 
-        private static readonly PageSizeSetting NPageSetting = PageSizeSetting.A4Landscape;
+        private static readonly PageSizeSetting NPageSetting = PageSizeSetting.A4Portrait;
         private static readonly PageSizeSetting VPageSetting =
             PageSizeSetting.Custom(300, 297, PageUnit.mm, landscape: true);
 
