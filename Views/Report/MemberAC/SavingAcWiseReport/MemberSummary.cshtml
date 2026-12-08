@@ -5,133 +5,128 @@
     Layout = null;
 
     var fontSize = "8pt";
-    const int ColumnCount = 13;
 
-    string Text(string key, string fallback = "") => Model.TryGetValue(key, out var sv) && sv != null ? sv.ToString() ?? fallback : fallback;
-    bool Flag(string key) => Model.TryGetValue(key, out var fv) && fv is bool b && b;
-    decimal TotalOr(string key, decimal fallback)
-    {
-        if (Model.TryGetValue(key, out var tv) && tv != null)
-        {
-            var dv = Convert.ToDecimal(tv);
-            if (dv != 0) return dv;
-        }
-        return fallback;
-    }
-    string NullDisplay(object? value) => value == null || string.IsNullOrWhiteSpace(value.ToString()) ? "-" : value.ToString()!;
-    string FormatAmount(decimal amt) => amt == 0 ? "-" : amt.ToString("N2");
-
-    string GetOrderByDisplay(string value) => value switch
-    {
-        "MemberId" => "Member ID",
-        "MemberName" => "Member Name",
-        "Address" => "Address",
-        "ShareAmount DESC" => "Share Amount",
-        "NormalSaving DESC" => "Normal Saving",
-        "RecurringSaving DESC" => "Recurring Saving",
-        "FixedSaving DESC" => "Fixed Saving",
-        "TermSaving DESC" => "Term Saving",
-        "DoubleDeposit DESC" => "Double Deposit",
-        "RegularSaving DESC" => "Regular Saving",
-        "TotalSaving DESC" => "Total Saving",
-        "LoanAmount DESC" => "Loan Amount",
-        _ => value
-    };
+    string Text(string key, string fallback = "") => Model.TryGetValue(key, out var textValue) && textValue != null ? textValue.ToString() ?? fallback : fallback;
+    bool Flag(string key) => Model.TryGetValue(key, out var flagValue) && flagValue is bool flag && flag;
+    string NullDisplay(string? value) => string.IsNullOrWhiteSpace(value) ? "" : value;
+    string GroupName(string? value) => string.IsNullOrWhiteSpace(value) ? "Unknown" : value;
+    string FormatAmount(decimal amount) => amount.ToString("N2");
 
     var rows = (Model["Rows"] as List<MemberSummaryRowDto>) ?? new List<MemberSummaryRowDto>();
-    var typeTotals = Model.TryGetValue("SavingTypeTotals", out var stt) ? stt as Dictionary<string, decimal> : null;
-
-    decimal TypeTotal(string key, Func<MemberSummaryRowDto, decimal> selector)
-    {
-        var dv = typeTotals != null && typeTotals.TryGetValue(key, out var v) ? v : 0m;
-        return dv != 0 ? dv : rows.Sum(selector);
-    }
 
     var tillDate = Text("TillDate");
-    var branchName = Text("BranchName");
-    var orderBy = Text("OrderBy", "Member Id");
+    var branchName = string.IsNullOrWhiteSpace(Text("BranchName")) ? "All" : Text("BranchName");
     var enableCollectionCenterGroup = Flag("EnableCollectionCenterGroup");
     var enableMemberGroupGroup = Flag("EnableMemberGroupGroup");
     var generatedOn = DateTime.Now.ToString("yyyy/MM/dd");
 
-    var totalRecords = (int)TotalOr("TotalRecords", rows.Count);
-    var totalShareAmount = TotalOr("TotalShareAmount", rows.Sum(r => r.ShareAmount));
-    var totalSaving = TotalOr("TotalSaving", rows.Sum(r => r.TotalSaving));
-    var totalLoan = TotalOr("TotalLoan", rows.Sum(r => r.LoanAmount));
+    // the nine amount columns, in webform order (Normal..Total sit under the "Saving" band)
+    var amountColumns = new (string Title, Func<MemberSummaryRowDto, decimal> Value)[]
+    {
+        ("Share", row => row.ShareAmount),
+        ("Normal", row => row.NormalSaving),
+        ("Recurring", row => row.RecurringSaving),
+        ("Fixed", row => row.FixedSaving),
+        ("Term", row => row.TermSaving),
+        ("Double", row => row.DoubleDeposit),
+        ("Regular", row => row.RegularSaving),
+        ("Total", row => row.TotalSaving),
+        ("Loan", row => row.LoanAmount)
+    };
+
+    var totals = amountColumns.Select(column => rows.Sum(column.Value)).ToArray();
+
+    // every amount column grows or shrinks with its longest text (values, total and caption)
+    int AmountWidth(string title, Func<MemberSummaryRowDto, decimal> value, decimal total)
+    {
+        var longest = Math.Max(title.Length + 2, FormatAmount(total).Length);
+        foreach (var row in rows)
+            longest = Math.Max(longest, FormatAmount(value(row)).Length);
+        return (int)Math.Ceiling(longest * 1.25) + 1;
+    }
 
     var table = new ReportTable(Model, title: "Member Summary Report", sheetName: "MemberSummaryReport")
-        .Column("SN", 5, Align.Center)
-        .Column("Member Id", 12)
-        .Column("Member Name", 18)
-        .Column("Address", 15)
-        .Column("Share", 8, Align.Right)
-        .Column("Normal", 8, Align.Right)
-        .Column("Recurring", 8, Align.Right)
-        .Column("Fixed", 8, Align.Right)
-        .Column("Term", 8, Align.Right)
-        .Column("Double", 8, Align.Right)
-        .Column("Regular", 8, Align.Right)
-        .Column("Total Saving", 10, Align.Right)
-        .Column("Loan", 10, Align.Right)
-        .NoColumnHeader()
-        .Style(new ReportStyle
-        {
-            ZebraStripes = false,
-            HeaderBackground = "#f2f2f2",
-            GroupBackground = "#e8e8e8",
-            TotalBackground = "#f9f9f9"
-        })
-        .Sizing(rowMm: 6, headerMm: 8, firstPageExtraMm: 70)
-        .Css(
-            "table.sheet-table tr.r-header th, table.sheet-table tr.r-data td, table.sheet-table tr.r-group td, " +
-            "table.sheet-table tr.r-total td " +
-            "{ font-size: " + fontSize + "; line-height: 1.25; padding: 3px 5px; }\n" +
-            "table.sheet-table tr.r-header th { border: 1px solid #ddd; border-top: 2px solid #000; border-bottom: 1px solid #000; }\n" +
-            "table.sheet-table tr.r-group td { border: 1px solid #ddd; border-top: 2px solid #666; }\n" +
-            "table.sheet-table tr.r-data td { border: 1px solid #ddd; }");
+        .Column("Member Id", 14)
+        .Column("Member Name", 20)
+        .Column("Contact No", 17)
+        .Column("Address", 14);
 
-    table.MetaRow(Fmt.Labeled("Branch Name :", branchName));
-    table.MetaRow(Fmt.Join(
-        Fmt.Join(Fmt.Labeled("Report Generated On :", generatedOn), Fmt.Labeled("Till Date :", tillDate)),
-        Fmt.Labeled("Order By :", GetOrderByDisplay(orderBy))));
-    table.MetaRow(Fmt.Join(
-        Fmt.Labeled("Group By Collection Center :", enableCollectionCenterGroup ? "Yes" : "No"),
-        Fmt.Labeled("Group By Member Group :", enableMemberGroupGroup ? "Yes" : "No")));
+    for (var index = 0; index < amountColumns.Length; index++)
+        table.Column(amountColumns[index].Title,
+            AmountWidth(amountColumns[index].Title, amountColumns[index].Value, totals[index]),
+            Align.Right);
+
+    table.NoColumnHeader()
+         .Style(new ReportStyle
+         {
+             ZebraStripes = false,
+             HeaderBackground = "#fff",
+             GroupBackground = "#fff",
+             TotalBackground = "#fff"
+         })
+         .Sizing(rowMm: 7, headerMm: 8, firstPageExtraMm: 70)
+         .Css(
+             "table.sheet-table tr.r-header th, table.sheet-table tr.r-data td, table.sheet-table tr.r-group td, " +
+             "table.sheet-table tr.r-total td " +
+             "{ font-size: " + fontSize + "; line-height: 1.25; padding: 3px 4px; }\n" +
+             // captions row: bold, line underneath
+             "table.sheet-table tr.r-header th { font-weight: 700; background: #fff; border: 0; border-bottom: 1px solid #000; white-space: nowrap; }\n" +
+             // the "Saving" band above Normal..Total, and the line across the top of the table
+             "table.sheet-table tr.r-group td { font-weight: 700; background: #fff; border: 0; }\n" +
+             "table.sheet-table tr.r-group td.band-blank { border-top: 2px solid #000; }\n" +
+             "table.sheet-table tr.r-group td.band-saving { text-align: center; border-top: 2px solid #000; border-bottom: 1px solid #000; }\n" +
+             // data rows: no grid lines, as in the webform
+             "table.sheet-table tr.r-data td { border: 0; background: #fff !important; vertical-align: top; }\n" +
+             // text columns wrap (long names, two phone numbers), never "..."
+             "table.sheet-table.sheet-table tr.r-data td " +
+             "{ white-space: normal !important; overflow: visible !important; text-overflow: clip !important; " +
+             "max-width: none !important; word-break: break-word; overflow-wrap: anywhere; }\n" +
+             // amount columns (5th onwards) never wrap
+             "table.sheet-table.sheet-table.sheet-table tr.r-data td:nth-child(n+5) " +
+             "{ white-space: nowrap !important; word-break: normal !important; overflow-wrap: normal !important; }\n" +
+             // Grand Total row: bold, line above and below, never clipped
+             "table.sheet-table.sheet-table tr.r-total td " +
+             "{ font-weight: 700; white-space: nowrap !important; overflow: visible !important; background: #fff; " +
+             "border-top: 1px solid #000; border-bottom: 1px solid #000; }");
+
+    table.MetaPair("Branch Name:", branchName, "Till Date:", tillDate);
+    table.MetaRow(Fmt.Labeled("Report Generated On:", generatedOn));
+
+    // "Saving" band over Normal..Total (webform: two-level column header)
+    table.GroupBy(
+        new ReportCell("", Align.Center, 5, "band-blank"),
+        new ReportCell("Saving", Align.Center, 7, "band-saving"),
+        new ReportCell("", Align.Center, 1, "band-blank"));
 
     table.Header();
 
-    var sn = 0;
     void AddRows(IEnumerable<MemberSummaryRowDto> items)
     {
         foreach (var row in items)
         {
-            table.Data(
-                ReportCell.Center((++sn).ToString()),
+            var cells = new List<ReportCell>
+            {
                 ReportCell.Left(NullDisplay(row.MemberId)),
                 ReportCell.Left(NullDisplay(row.MemberName)),
-                ReportCell.Left(NullDisplay(row.Address)),
-                ReportCell.Right(FormatAmount(row.ShareAmount)),
-                ReportCell.Right(FormatAmount(row.NormalSaving)),
-                ReportCell.Right(FormatAmount(row.RecurringSaving)),
-                ReportCell.Right(FormatAmount(row.FixedSaving)),
-                ReportCell.Right(FormatAmount(row.TermSaving)),
-                ReportCell.Right(FormatAmount(row.DoubleDeposit)),
-                ReportCell.Right(FormatAmount(row.RegularSaving)),
-                ReportCell.Right(FormatAmount(row.TotalSaving)),
-                ReportCell.Right(FormatAmount(row.LoanAmount)));
+                ReportCell.Left(NullDisplay(row.PhoneNumber)),
+                ReportCell.Left(NullDisplay(row.Address))
+            };
+            cells.AddRange(amountColumns.Select(column => ReportCell.Right(FormatAmount(column.Value(row)))));
+            table.Data(cells.ToArray());
         }
     }
 
+    // groups are sorted by name (like the webform's group fields); rows keep the requested order inside each group
     if (enableCollectionCenterGroup)
     {
-        foreach (var centerGroup in rows.GroupBy(r => r.CollectionCenter ?? "Unknown"))
+        foreach (var centerGroup in rows.GroupBy(row => GroupName(row.CollectionCenter)).OrderBy(group => group.Key))
         {
             if (enableMemberGroupGroup)
             {
-                foreach (var group in centerGroup.GroupBy(r => r.MemberGroup ?? "Unknown"))
+                foreach (var memberGroup in centerGroup.GroupBy(row => GroupName(row.MemberGroup)).OrderBy(group => group.Key))
                 {
-                    table.GroupTitle($"{centerGroup.Key} - {group.Key}");
-                    AddRows(group);
+                    table.GroupTitle($"{centerGroup.Key} - {memberGroup.Key}");
+                    AddRows(memberGroup);
                 }
             }
             else
@@ -143,10 +138,10 @@
     }
     else if (enableMemberGroupGroup)
     {
-        foreach (var group in rows.GroupBy(r => r.MemberGroup ?? "Unknown"))
+        foreach (var memberGroup in rows.GroupBy(row => GroupName(row.MemberGroup)).OrderBy(group => group.Key))
         {
-            table.GroupTitle(group.Key);
-            AddRows(group);
+            table.GroupTitle(memberGroup.Key);
+            AddRows(memberGroup);
         }
     }
     else
@@ -155,18 +150,6 @@
     }
 
     if (rows.Count > 0)
-    {
-        table.Total(
-            $"Grand Total ({totalRecords})", 4,
-            FormatAmount(totalShareAmount),
-            FormatAmount(TypeTotal("NormalSaving", r => r.NormalSaving)),
-            FormatAmount(TypeTotal("RecurringSaving", r => r.RecurringSaving)),
-            FormatAmount(TypeTotal("FixedSaving", r => r.FixedSaving)),
-            FormatAmount(TypeTotal("TermSaving", r => r.TermSaving)),
-            FormatAmount(TypeTotal("DoubleDeposit", r => r.DoubleDeposit)),
-            FormatAmount(TypeTotal("RegularSaving", r => r.RegularSaving)),
-            FormatAmount(totalSaving),
-            FormatAmount(totalLoan));
-    }
+        table.Total("Grand Total :", 4, totals.Select(amount => FormatAmount(amount)).ToArray());
 }
 @await Html.PartialAsync("_SheetReport", table.Build())

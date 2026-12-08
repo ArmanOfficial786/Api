@@ -25,8 +25,9 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
         private readonly ILogger<MemberSummaryController> _logger;
         private readonly IReportFileResponse _reportFileResponse;
 
+        // wider than before: nine amount columns with totals up to 269,314,353.19 must not be clipped
         private static readonly PageSizeSetting NPageSetting =
-            PageSizeSetting.Custom(250, 297, PageUnit.mm, landscape: false);
+            PageSizeSetting.Custom(300, 297, PageUnit.mm, landscape: false);
         private static readonly PageSizeSetting VPageSetting =
             PageSizeSetting.Custom(300, 297, PageUnit.mm, landscape: true);
 
@@ -64,8 +65,9 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                 if (string.IsNullOrEmpty(request.TillDate) || request.TillDate == "-1")
                     return BadRequest(new { success = false, StatusCode = 400, message = "Till Date is required" });
 
-                if ((string.IsNullOrEmpty(request.BranchIds) || request.BranchIds == "-1") && !request.SameCompanyName)
-                    return BadRequest(new { success = false, StatusCode = 400, message = "Please select Branch Office" });
+                // webform: at least one office must be ticked, whatever "Same Company Name" says
+                if (string.IsNullOrWhiteSpace(request.BranchIds))
+                    return BadRequest(new { success = false, StatusCode = 400, message = "Please select Branch Name" });
 
                 var upperFormat = format.ToUpperInvariant();
                 var isVisual = request.VisualReport;
@@ -115,7 +117,8 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                     { "SavingTypeTotals", data.SavingTypeTotals },
                     { "HeaderDataSet", await headerTask },
                     { "TillDate", request.TillDate },
-                    { "BranchName", request.SameCompanyName ? "Same Company" : (request.BranchName ?? "") },
+                    // webform: the names of the ticked offices (or "All"), never replaced by "Same Company"
+                    { "BranchName", string.IsNullOrWhiteSpace(request.BranchName) ? "All" : request.BranchName },
                     { "CollectionCenter", request.CollectionCenterId ?? "All" },
                     { "MemberGroup", request.MemberGroupId ?? "All" },
                     { "EnableCollectionCenterGroup", request.EnableCollectionCenterGroup },
@@ -138,6 +141,10 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                     html, reportKey, upperFormat, ReportName, pdfView: request.VisualReport,
                     totalRecords: rows.Count,
                     _jsReportService, _reportFileResponse, _logger, page, ct);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { success = false, StatusCode = 400, message = ex.Message });
             }
             catch (Exception ex)
             {
