@@ -25,7 +25,7 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
         private readonly ILogger<SavingTypeWiseBalanceController> _logger;
         private readonly IReportFileResponse _reportFileResponse;
 
-        private static readonly PageSizeSetting NPageSetting = PageSizeSetting.A4Landscape;
+        private static readonly PageSizeSetting NPageSetting = PageSizeSetting.A4Portrait;
         private static readonly PageSizeSetting VPageSetting =
             PageSizeSetting.Custom(300, 297, PageUnit.mm, landscape: true);
 
@@ -66,9 +66,8 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                 var page = isVisual ? VPageSetting : NPageSetting;
 
                 var dataKey = ReportCacheKey.ForData(
-                    request, ReportName, userIdClaim, nameof(request.VisualReport));
-                //var reportKey = $"{dataKey}_{(isVisual ? "VISUAL" : "NORMAL")}_{page.CacheTag}";
-                var reportKey = $"{dataKey}_{(isVisual ? "VISUAL" : "NORMAL")}_{(isNepali ? "NP" : "EN")}_{page.CacheTag}";
+                    request.WithoutOrder(), ReportName, userIdClaim, nameof(request.VisualReport));
+                var reportKey = $"{dataKey}_{(isVisual ? "VISUAL" : "NORMAL")}_{(isNepali ? "NP" : "EN")}_{request.OrderKey}_{page.CacheTag}";
 
                 var cached = await ReportExportHelper.TryServeAsync(
                     reportKey, upperFormat, ReportName, pdfView: request.VisualReport,
@@ -96,11 +95,12 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                     return NotFound(new { success = false, StatusCode = 400, message = "No data found" });
                 var headerData = await headerTask;
 
-
+                // sorts a COPY: the cached list is shared between requests
+                var rows = ReportSorter.Sort(data.Rows, request.OrderBy);
 
                 var reportData = new Dictionary<string, object>
-               {
-                   { "Data", data },
+                {
+                    { "Data", new SavingTypeWiseBalanceData { Rows = rows, TotalRecords = rows.Count, TotalOpening = data.TotalOpening, TotalDeposit = data.TotalDeposit, TotalWithdraw = data.TotalWithdraw, TotalBalance = data.TotalBalance, TotalClosing = data.TotalClosing } },
                    { "Request", request },
                    { "HeaderDataSet", headerData },
                    { "Format", upperFormat },
@@ -119,7 +119,7 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
 
                 return await ReportExportHelper.CompleteAsync(
                     html, reportKey, upperFormat, ReportName, pdfView: request.VisualReport,
-                    totalRecords: data.Rows.Count,
+                    totalRecords: rows.Count,
                     _jsReportService, _reportFileResponse, _logger, page, ct);
             }
             catch (Exception ex)

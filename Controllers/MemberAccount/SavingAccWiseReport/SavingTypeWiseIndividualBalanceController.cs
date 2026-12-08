@@ -80,7 +80,6 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                 if (data == null)
                     return NotFound(new { success = false, StatusCode = 404, message = "No data found" });
 
-                // Office header only when exactly one branch is selected
                 var branchIdForHeader = !request.SameCompanyName
                     && !string.IsNullOrEmpty(request.BranchId)
                     && request.BranchId != "-1"

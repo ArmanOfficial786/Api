@@ -1,4 +1,3 @@
-// Repository/AccountOperation/MemberSummaryRepository.cs
 using Dapper;
 using NexgenCosysReport.DbContext;
 using Microsoft.Data.SqlClient;
@@ -66,7 +65,8 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
             }
 
             // --- Order By ---
-            string orderByClause = MapOrderBy(request.OrderBy);
+            // sorted in memory by ReportSorter
+            string orderByClause = string.Empty;
 
             _logger.LogInformation(
                 "MemberSummary SP params -> TillDate: {TillDate}, BranchFilter: {BranchFilter}, " +

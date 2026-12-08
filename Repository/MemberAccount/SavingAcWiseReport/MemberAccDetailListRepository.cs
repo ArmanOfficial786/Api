@@ -1,4 +1,3 @@
-// Repository/AccountOperation/MemberAccountDetailNoRepository.cs
 using Dapper;
 using NexgenCosysReport.DbContext;
 using Microsoft.Data.SqlClient;
@@ -76,16 +75,8 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
                 if (request.IncludeLoan) sqlFilterExpOrderBy += " AND Loan = 0 ";
             }
 
-            // --- Order by (matches legacy dropdown text exactly) ---
-            sqlFilterExpOrderBy += request.OrderBy switch
-            {
-                "Member Id" => " order by substring(MemberId, 1,(len(MemberId)-charindex('-', MemberId))-1), MemberId",
-                "Account No" => " order by substring(AccountNo, 1,(len(AccountNo)-charindex('-', AccountNo))-1), AccountNo",
-                "Saving" => " order by Saving desc",
-                "Share" => " order by Share desc",
-                "Loan" => " order by Loan desc",
-                _ => " order by MemberName"
-            };
+            // --- Order by (sorted in memory by ReportSorter, no ORDER BY SQL) ---
+            // sqlFilterExpOrderBy contains WHERE conditions but NOT ORDER BY
 
             var parameters = new DynamicParameters();
             parameters.Add("@SqlFilterExp", sqlFilterExp);

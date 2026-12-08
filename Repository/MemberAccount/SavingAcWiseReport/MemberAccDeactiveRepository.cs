@@ -1,6 +1,5 @@
 //// Repository/AccountOperation/MemberAccountDeactiveRepository.cs
 //using Dapper;
-using NexgenCosysReport.DbContext;
 //using Microsoft.Data.SqlClient;
 //using Microsoft.EntityFrameworkCore;
 //using NexgenCosysReport.Dtos.RequestDtos.MemberAccount;
@@ -47,7 +46,7 @@ using NexgenCosysReport.DbContext;
 //                branchFilter = request.BranchIds;
 //            }
 
-//            string orderByClause = MapOrderBy(request.OrderBy);
+//            string orderByClause = string.Empty;
 
 //            // Determine SP based on transaction type
 //            string spName = request.TransactionType == "S"
@@ -124,10 +123,11 @@ using NexgenCosysReport.DbContext;
 using Dapper;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using NexgenCosysReport.Inteface.ServiceInterface.Common;
-using System.Data;
-using NexgenCosysReport.Inteface.ServiceInterface.MemberAccount.SavingAcWiseReport;
+using NexgenCosysReport.DbContext;
 using NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport;
+using NexgenCosysReport.Inteface.ServiceInterface.Common;
+using NexgenCosysReport.Inteface.ServiceInterface.MemberAccount.SavingAcWiseReport;
+using System.Data;
 
 namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
 {
@@ -183,7 +183,7 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
             // sp_5_43_GetAllDepositStatementVerifiedUnVerifiedReport's @SqlFilterExpOrder).
             // Sending a bare column name like "MemberName" produces invalid SQL:
             //     ...) AS Temp MemberName   -->  "Incorrect syntax near 'MemberName'"
-            string orderByClause = MapOrderBy(request.OrderBy);
+            string orderByClause = string.Empty;
 
             // Determine SP based on transaction type (webform: rbtnTransactionType.SelectedValue, "S"/"L")
             string spName = request.TransactionType == "S"
@@ -263,3 +263,4 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
         }
     }
 }
+

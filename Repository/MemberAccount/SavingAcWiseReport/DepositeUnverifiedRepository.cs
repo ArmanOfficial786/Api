@@ -1,13 +1,11 @@
-
-// Repository/AccountOperation/DepositUnverifiedRepository.cs
 using Dapper;
-using NexgenCosysReport.DbContext;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using NexgenCosysReport.Inteface.ServiceInterface.Common;
-using System.Data;
-using NexgenCosysReport.Inteface.ServiceInterface.MemberAccount.SavingAcWiseReport;
+using NexgenCosysReport.DbContext;
 using NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport;
+using NexgenCosysReport.Inteface.ServiceInterface.Common;
+using NexgenCosysReport.Inteface.ServiceInterface.MemberAccount.SavingAcWiseReport;
+using System.Data;
 
 namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
 {
@@ -89,7 +87,7 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
 
             // Branch filter
             string branchFilter = "-1";
-            if (!request.SameCompanyName && !string.IsNullOrEmpty(request.BranchIds) && request.BranchIds != "-1")
+            if (!string.IsNullOrEmpty(request.BranchIds) && request.BranchIds != "-1")
             {
                 branchFilter = request.BranchIds;
             }
@@ -101,7 +99,8 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
             string filterExpression = BuildFilterExpression(
                 memberId, branchFilter, request.DepositTypeId, request.CollectorId, isVerificationOnlySp);
 
-            string orderByClause = MapOrderBy(request.OrderBy, isVerificationOnlySp);
+            // sorted in memory by ReportSorter
+            string orderByClause = string.Empty;
 
             var parameters = new DynamicParameters();
             parameters.Add("@SqlFilterExp", filterExpression);
@@ -179,27 +178,7 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
             };
         }
 
-        private string MapOrderBy(string orderBy, bool isVerificationOnlySp)
-        {
-            string column = orderBy switch
-            {
-                "MemberName" => "MemberName",
-                "AccountNo" => "AccountNo",
-                "DepositTypeName" => "DepositTypeName",
-                "OpenDate" => "AccountOpenOnBs",
-                "CollectorFullName" => "Collector",
-                "VerifiedTill" => "VerifiedTill",
-                "VerifiedDate" => "VerifiedDate",
-                "VerifiedBy" => "VerifiedBy",
-                _ => "MemberId"
-            };
 
-            // sp_5_43_GetDepositStatementVerification doesn't select DepositTypeName,
-            // AccountOpenOnBs, or Collector — ordering by them would throw "Invalid column name".
-            if (isVerificationOnlySp && column is "DepositTypeName" or "AccountOpenOnBs" or "Collector")
-                column = "MemberId";
-
-            return $" Order By {column}";
-        }
     }
 }
+

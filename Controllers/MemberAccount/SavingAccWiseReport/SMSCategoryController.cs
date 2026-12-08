@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using NexgenCosysReport.Dtos.ReportDtos;
 using NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport;
 using NexgenCosysReport.Inteface.ReportInterface;
@@ -12,6 +13,7 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
 {
     [ApiController]
     [Route("api/[controller]")]
+    [Authorize]
     public class SMSCategoryController : ControllerBase
     {
         private const string ReportName = "SMSCategory";
@@ -51,18 +53,20 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
         {
             try
             {
+                var userIdClaim = User.FindFirst("UserId")?.Value ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                if (string.IsNullOrEmpty(userIdClaim) || !long.TryParse(userIdClaim, out _))
+                    return Unauthorized(new { success = false, StatusCode = 401, message = "Unauthorized" });
+
                 if (request == null || !ModelState.IsValid)
                     return BadRequest(new { success = false, StatusCode = 400, message = "Invalid request" });
-
-                var userIdClaim = User.FindFirst("UserId")?.Value ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "";
 
                 var upperFormat = format.ToUpperInvariant();
                 var isVisual = request.VisualReport;
                 var page = isVisual ? VPageSetting : NPageSetting;
 
                 var dataKey = ReportCacheKey.ForData(
-                    request, ReportName, userIdClaim, nameof(request.VisualReport));
-                var reportKey = $"{dataKey}_{(isVisual ? "VISUAL" : "NORMAL")}_{page.CacheTag}";
+                    request.WithoutOrder(), ReportName, userIdClaim, nameof(request.VisualReport));
+                var reportKey = $"{dataKey}_{(isVisual ? "VISUAL" : "NORMAL")}_{request.OrderKey}_{page.CacheTag}";
 
                 var cached = await ReportExportHelper.TryServeAsync(
                     reportKey, upperFormat, ReportName, pdfView: request.VisualReport,
@@ -83,10 +87,13 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                 if (data == null)
                     return NotFound(new { success = false, message = "No data found" });
 
+                // sorts a COPY: the cached list is shared between requests
+                var rows = ReportSorter.Sort(data.Rows, request.OrderBy);
+
                 var reportData = new Dictionary<string, object>
                 {
-                    { "Rows", data.Rows },
-                    { "TotalRecords", data.TotalRecords },
+                    { "Rows", rows },
+                    { "TotalRecords", rows.Count },
                     { "HeaderDataSet", await headerTask },
                     { "BranchName", request.BranchName ?? "" },
                     { "SmsCategoryId", $"{request.SmsCategoryId}" },
@@ -103,7 +110,7 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
 
                 return await ReportExportHelper.CompleteAsync(
                     html, reportKey, upperFormat, ReportName, pdfView: request.VisualReport,
-                    totalRecords: data.Rows.Count,
+                    totalRecords: rows.Count,
                     _jsReportService, _reportFileResponse, _logger, page, ct);
             }
             catch (Exception ex)

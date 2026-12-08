@@ -400,7 +400,8 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
             };
 
             // --- Order By ---
-            string orderByClause = MapOrderBy(request.OrderBy);
+            // sorted in memory by ReportSorter
+            string orderByClause = string.Empty;
 
             // --- Build full filter ---
             string sqlFilterExpa = branchFilter + depositTypeFilter + memberFilter + collectorFilter + memberGroupFilter + collectionCenterFilter;

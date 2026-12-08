@@ -1,6 +1,8 @@
-﻿namespace NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport
+﻿using NexgenCosysReport.Utils.Report;
+
+namespace NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport
 {
-    public class SavingTypeWiseBalanceRequest
+    public class SavingTypeWiseBalanceRequest : OrderedReportRequest
     {
         public string FromDate { get; set; }
         public string ToDate { get; set; }
@@ -9,7 +11,6 @@
         public string? CollectionCenterId { get; set; }
         public string? MemberGroupId { get; set; }
         public string? CollectorId { get; set; }
-        public string OrderBy { get; set; } = "SavingType";
         public string Language { get; set; } = "English";
         public bool OpeningBalance { get; set; } = false;
         public bool PercentageBalance { get; set; } = false;
@@ -24,6 +25,7 @@
 
     public class SavingTypeWiseBalanceRowDto
     {
+        [SortKey]
         public string? SavingType { get; set; }
         public string? SavingTypeInNepali { get; set; }
         public string? BranchName { get; set; }
@@ -33,8 +35,11 @@
         public string? MemberId { get; set; }
         public string? AccountNo { get; set; }
         public decimal Opening { get; set; }
+        [SortKey(Desc = true)]
         public decimal Deposit { get; set; }
+        [SortKey(Name = "Withdrawl", Desc = true)]
         public decimal Withdraw { get; set; }
+        [SortKey(Desc = true)]
         public decimal Balance { get; set; }
         public decimal Closing { get; set; }
         public decimal Percentage { get; set; }

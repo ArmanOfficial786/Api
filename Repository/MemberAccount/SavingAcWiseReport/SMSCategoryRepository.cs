@@ -136,7 +136,8 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
                 filters.Add($" And a.UsmOfficeId in ({branchFilter})");
 
 
-            filters.Add(MapOrderBy(orderBy));
+            // sorted in memory by ReportSorter, so don't add ORDER BY here
+            // filters.Add(MapOrderBy(orderBy));
 
             return string.Join(" ", filters);
         }

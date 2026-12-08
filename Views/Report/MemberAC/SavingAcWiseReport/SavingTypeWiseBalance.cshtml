@@ -4,7 +4,7 @@
 @{
     Layout = null;
 
-    var fontSize = "9pt";
+    var fontSize = "7pt";
 
     var data = (SavingTypeWiseBalanceData)Model["Data"];
     var request = (SavingTypeWiseBalanceRequest)Model["Request"];
@@ -69,6 +69,7 @@
         ? string.Join(", ", rows.Select(r => r.MemberGroupName).Where(v => !string.IsNullOrWhiteSpace(v)).Distinct())
         : string.Empty;
 
+    // ── columns ──
     var table = new ReportTable(Model, title: lbl.Title, sheetName: "SavingTypeWiseBalance");
     table.Column(lbl.SavingType, 30);
     if (viewCollector) table.Column(lbl.Collector, 14);
@@ -80,41 +81,40 @@
     table.Column(lbl.Balance, 12, Align.Right);
     if (percentageBalance) table.Column("%", 8, Align.Right);
 
-    table.NoColumnHeader()
-        .Style(new ReportStyle
-        {
-            ZebraStripes = false,
-            HeaderBackground = "#fff",
-            TotalBackground = "#fff"
-        })
-        .Sizing(rowMm: 6, headerMm: 8, firstPageExtraMm: 60)
+    table.Style(new ReportStyle
+    {
+        ZebraStripes = false,
+        HeaderBackground = "#fff",
+        GroupBackground = "#fff",
+        TotalBackground = "#fff"
+    })
+        .Sizing(rowMm: 6, headerMm: 7, firstPageExtraMm: 60)
         .Css(
-            "table.sheet-table tr.r-header th, table.sheet-table tr.r-data td, table.sheet-table tr.r-total td " +
+            "table.sheet-table tr.r-header th, table.sheet-table tr.r-data td, table.sheet-table tr.r-group td, table.sheet-table tr.r-total td " +
             "{ font-size: " + fontSize + "; line-height: 1.25; padding: 3px 6px; }\n" +
             "table.sheet-table tr.r-header th { white-space: nowrap; }\n" +
             "table.sheet-table tr.r-data td { border-bottom: 1px solid #eee; }\n" +
-            "table.sheet-table tr.r-total td { font-weight: bold; border-top: 0; border-bottom: 1px solid #000; }\n" +
-            "table.sheet-table tr.r-total td:first-child { text-align: left !important; }\n" +
-            "table.sheet-table tr.r-total:last-child td { border-top: 2px solid #000; border-bottom: 0; }\n" +
-            "table.sheet-table tr.r-total:last-child td:first-child { text-align: right !important; }");
+            // group lines: bold, one rule under them
+            "table.sheet-table tr.r-group td { border-top: 0; border-bottom: 1px solid #000; }");
 
-    table.MetaRow(Fmt.Labeled(lbl.BranchMeta, request.BranchName ?? ""));
+    // ── title block: MetaPair puts one item on the left and one on the right ──
+    table.MetaPair(lbl.BranchMeta, request.BranchName ?? "", lbl.GeneratedOn, generatedOn);
     if (centerNames.Length > 0 && groupNames.Length > 0)
-        table.MetaRow(Fmt.Join(Fmt.Labeled(lbl.CenterMeta, centerNames), Fmt.Labeled(lbl.GroupMeta, groupNames)));
+        table.MetaPair(lbl.CenterMeta, centerNames, lbl.GroupMeta, groupNames);
     else if (centerNames.Length > 0)
-        table.MetaRow(Fmt.Labeled(lbl.CenterMeta, centerNames));
+        table.Meta(lbl.CenterMeta, centerNames);
     else if (groupNames.Length > 0)
-        table.MetaRow(Fmt.Labeled(lbl.GroupMeta, groupNames));
-    table.MetaRow(Fmt.Join(Fmt.Labeled(lbl.FromDate, request.FromDate ?? ""), Fmt.Labeled(lbl.ToDate, request.ToDate ?? "")));
-    table.MetaRow(Fmt.Labeled(lbl.GeneratedOn, generatedOn));
+        table.Meta(lbl.GroupMeta, groupNames);
+    table.MetaPair(lbl.FromDate, request.FromDate ?? "", lbl.ToDate, request.ToDate ?? "");
     if (openingBalance || percentageBalance)
     {
         var options = new List<string>();
         if (openingBalance) options.Add(lbl.WithOpening);
         if (percentageBalance) options.Add(lbl.WithPercentage);
-        table.MetaRow(Fmt.Labeled(lbl.Options, string.Join(", ", options)));
+        table.Meta(lbl.Options, string.Join(", ", options));
     }
 
+    // ── numbers of a set of rows, in column order (after the label columns) ──
     string[] Numbers(List<SavingTypeWiseBalanceRowDto> src)
     {
         var amount = src.Sum(r => AmountOf(r));
@@ -129,6 +129,13 @@
         return values.ToArray();
     }
 
+    // a group line: the group name across the label columns, then the group totals
+    ReportCell[] GroupLine(string name, List<SavingTypeWiseBalanceRowDto> src) =>
+        new[] { new ReportCell(name, Align.Left, labelColumns) }
+            .Concat(Numbers(src).Select(v => new ReportCell(v, Align.Right)))
+            .ToArray();
+
+    // a detail line: saving type (and collector), then the numbers
     string[] DetailLine(string first, string collector, List<SavingTypeWiseBalanceRowDto> src)
     {
         var values = new List<string> { first };
@@ -144,7 +151,7 @@
             foreach (var g in src.GroupBy(levels[level]).OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
             {
                 var groupMembers = g.ToList();
-                table.Total(Indent(level) + g.Key, labelColumns, Numbers(groupMembers));
+                table.GroupBy(GroupLine(Indent(level) + g.Key, groupMembers));
                 Emit(groupMembers, level + 1);
             }
             return;
@@ -152,7 +159,7 @@
 
         if (!showDetail) return;
 
-        // Group on the English name: different saving types can share a Nepali name
+        // group on the English name: different saving types can share a Nepali name
         var details = src
             .GroupBy(r => new
             {
@@ -170,10 +177,10 @@
         }
     }
 
-    table.Header();
-
+    // ── rows ──
     Emit(rows, 0);
 
+    // label spans the label columns; the values fill the number columns
     if (rows.Count > 0)
     {
         var totalValues = new List<string>();

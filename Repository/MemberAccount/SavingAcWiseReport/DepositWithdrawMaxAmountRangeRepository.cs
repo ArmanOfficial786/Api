@@ -405,20 +405,8 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
             };
 
             // --- Order by ---
+            // sorted in memory by ReportSorter
             var sqlFilterExpOrderBy = string.Empty;
-            if (!string.IsNullOrEmpty(request.OrderBy) && request.OrderBy != "-1")
-            {
-                sqlFilterExpOrderBy = request.OrderBy switch
-                {
-                    "MemberId" => " order by substring(MemberId, 1,(len(MemberId)-charindex('-', MemberId))-1), MemberId ",
-                    "MemberName" => " order by MemberName",
-                    "Deposit" => " order by DepositAmount DESC",
-                    "Withdraw" => " order by WithdrawAmount DESC",
-                    "Account" => " order by AccountNo",
-                    "Date" => " order by TransactionDate",
-                    _ => string.Empty
-                };
-            }
 
             _logger.LogInformation(
                 "DepositWithdrawMaxAmountRange SP params -> OfficeFilter: [{OfficeFilter}] DateFilter: [{DateFilter}] AmountFilter: [{AmountFilter}] OrderBy: [{OrderBy}]",

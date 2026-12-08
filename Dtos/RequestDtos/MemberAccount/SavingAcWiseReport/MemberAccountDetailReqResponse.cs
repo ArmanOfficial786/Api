@@ -1,6 +1,8 @@
-﻿namespace NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport
+﻿using NexgenCosysReport.Utils.Report;
+
+namespace NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport
 {
-    public class MemberAccountDetailRequest
+    public class MemberAccountDetailRequest : OrderedReportRequest
     {
         public string TillDate { get; set; } = string.Empty;           // Nepali "yyyy/MM/dd"
         public string BranchIds { get; set; } = "-1";                  // comma-separated office ids
@@ -16,14 +18,15 @@
         public bool EnableCollectionCenterGroup { get; set; } = false;
         public bool EnableMemberGroupGroup { get; set; } = false;
         public bool SameCompanyName { get; set; } = true;
-        public string OrderBy { get; set; } = "Member Name";           // Member Name, Member Id, Account No, Interest Rate, Deposit, Withdrawl, Balance
         public List<string> SelectedColumns { get; set; } = new List<string>();
         public bool VisualReport { get; set; } = false;
     }
 
     public class MemberAccountDetailRowDto
     {
+        [SortKey(DashPrefix = true)]
         public string? MemberId { get; set; }
+        [SortKey]
         public string? MemberName { get; set; }
         public string? PermanentAddress { get; set; }
         public string? TemporaryAddress { get; set; }
@@ -35,10 +38,12 @@
         public string? SpouseName { get; set; }
         public string? RegisteredOn { get; set; }
         public string? SavingAccountType { get; set; }
+        [SortKey(Name = "Account", DashPrefix = true)]
         public string? AccountNo { get; set; }
         public string? AccountOpenOn { get; set; }
         public string? MatureDate { get; set; }
         public string? InterestTransferType { get; set; }
+        [SortKey(Name = "Interest", Desc = true)]
         public decimal? InterestRate { get; set; }
         public decimal? TaxRate { get; set; }
         public string? InterestTransferAccount { get; set; }
@@ -47,8 +52,11 @@
         public decimal? InstallmentAmount { get; set; }
         public string? InstallmentType { get; set; }
         public int? DueCount { get; set; }
+        [SortKey(Desc = true)]
         public decimal? Deposit { get; set; }
+        [SortKey(Desc = true)]
         public decimal? Withdraw { get; set; }
+        [SortKey(Desc = true)]
         public decimal? Balance { get; set; }
         public string? CollectionCenter { get; set; }
         public string? MemberGroup { get; set; }

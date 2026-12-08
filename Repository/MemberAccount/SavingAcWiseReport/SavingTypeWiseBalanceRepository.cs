@@ -54,7 +54,8 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
 
             string sqlFilterExp = BuildFilterExpression(fromDateStr, toDateStr, branchFilter, centerFilter, groupFilter, collectorFilter);
             string sqlFilterExpCount = BuildCountFilterExpression(toDateStr, branchFilter);
-            string sqlFilterExpOrderBy = BuildOrderByExpression(request.OrderBy);
+            // sorted in memory by ReportSorter
+            string sqlFilterExpOrderBy = string.Empty;
             string sqlFilterExpOpening = BuildOpeningFilterExpression(fromDateStr, branchFilter);
 
             _logger.LogDebug(

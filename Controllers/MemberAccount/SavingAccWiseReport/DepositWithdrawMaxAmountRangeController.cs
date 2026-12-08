@@ -72,8 +72,8 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                 var page = isVisual ? VPageSetting : NPageSetting;
 
                 var dataKey = ReportCacheKey.ForData(
-                    request, ReportName, userIdClaim, nameof(request.VisualReport));
-                var reportKey = $"{dataKey}_{(isVisual ? "VISUAL" : "NORMAL")}_{page.CacheTag}";
+                    request.WithoutOrder(), ReportName, userIdClaim, nameof(request.VisualReport));
+                var reportKey = $"{dataKey}_{(isVisual ? "VISUAL" : "NORMAL")}_{request.OrderKey}_{page.CacheTag}";
 
                 var cached = await ReportExportHelper.TryServeAsync(
                     reportKey, upperFormat, ReportName, pdfView: request.VisualReport,
@@ -101,10 +101,13 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                 if (data == null)
                     return NotFound(new { success = false, StatusCode = 400, message = "No data found" });
 
+                // sorts a COPY: the cached list is shared between requests
+                var rows = ReportSorter.Sort(data.Rows, request.OrderBy);
+
                 var reportData = new Dictionary<string, object>
                 {
-                    { "Rows", data.Rows },
-                    { "TotalRecords", data.TotalRecords },
+                    { "Rows", rows },
+                    { "TotalRecords", rows.Count },
                     { "TotalDeposit", data.TotalDeposit },
                     { "TotalWithdraw", data.TotalWithdraw },
                     { "HeaderDataSet", await headerTask },
@@ -114,7 +117,6 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                     { "TransactionType", GetTransactionTypeLabel(request.TransactionType) },
                     { "TransactionTypeValue", request.TransactionType },
                     { "Amount", request.Amount },
-                    { "OrderBy", request.OrderBy },
                     { "VisualReport", request.VisualReport },
                     { "Format", upperFormat },
                     { "PageSetting", page }
@@ -131,7 +133,7 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
 
                 return await ReportExportHelper.CompleteAsync(
                     html, reportKey, upperFormat, ReportName, pdfView: request.VisualReport,
-                    totalRecords: data.Rows.Count,
+                    totalRecords: rows.Count,
                     _jsReportService, _reportFileResponse, _logger, page, ct);
             }
             catch (Exception ex)

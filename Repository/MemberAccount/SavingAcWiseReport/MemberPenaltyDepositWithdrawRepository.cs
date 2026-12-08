@@ -1,4 +1,3 @@
-// Repository/AccountOperation/MemberPenaltyDepositWithdrawRepository.cs
 using Dapper;
 using NexgenCosysReport.DbContext;
 using Microsoft.Data.SqlClient;
@@ -98,20 +97,8 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
             }
 
             // --- Order by ---
+            // sorted in memory by ReportSorter
             var sqlFilterExpOrderBy = string.Empty;
-            if (!string.IsNullOrEmpty(request.OrderBy) && request.OrderBy != "-1")
-            {
-                sqlFilterExpOrderBy = request.OrderBy switch
-                {
-                    "MemberId" => " order by MemberIdFirst, MemberIdLast ",
-                    "MemberName" => " order by MemberName",
-                    "Penalty" => " order by DepositAmount DESC",
-                    "Deposit" => " order by DepositAmount DESC",
-                    "Withdraw" => " order by WithdrawAmount DESC",
-                    "Balance" => " order by BalanceAmount DESC",
-                    _ => string.Empty
-                };
-            }
 
             _logger.LogInformation(
                 "MemberPenaltyDepositWithdraw SP params -> OfficeFilter: [{OfficeFilter}] DateFilter: [{DateFilter}] AmountFilter: [{AmountFilter}] OrderBy: [{OrderBy}]",

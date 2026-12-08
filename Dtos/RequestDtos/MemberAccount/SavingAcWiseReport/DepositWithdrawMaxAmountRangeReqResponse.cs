@@ -1,7 +1,9 @@
 ﻿// Dtos/RequestDtos/AccountOperation/DepositWithdrawMaxAmountRangeRequest.cs
+using NexgenCosysReport.Utils.Report;
+
 namespace NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport
 {
-    public class DepositWithdrawMaxAmountRangeRequest
+    public class DepositWithdrawMaxAmountRangeRequest : OrderedReportRequest
     {
         public string? FromDate { get; set; }    // Nepali "yyyy/MM/dd"
         public string? ToDate { get; set; }     // Nepali "yyyy/MM/dd"
@@ -9,18 +11,23 @@ namespace NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport
         public string BranchName { get; set; } = "All";
         public int TransactionType { get; set; } = 1;          // 1=Deposit, 2=Withdraw, 3=Both
         public decimal Amount { get; set; } = 1000000;
-        public string OrderBy { get; set; } = "-1";            // MemberId | MemberName | Deposit | Withdraw | Account | Date
         public bool SameCompanyName { get; set; } = true;
         public bool VisualReport { get; set; } = false;
     }
     public class DepositWithdrawMaxAmountRowDto
     {
+        [SortKey(DashPrefix = true)]
         public string? MemberId { get; set; }
+        [SortKey]
         public string? MemberName { get; set; }
+        [SortKey(Name = "Account", DashPrefix = true)]
         public string? AccountNo { get; set; }
+        [SortKey(Name = "Date")]
         public string? TransactionDateBs { get; set; }
         public DateTime? TransactionDate { get; set; }
+        [SortKey(Name = "Deposit", Desc = true)]
         public decimal DepositAmount { get; set; }
+        [SortKey(Name = "Withdraw", Desc = true)]
         public decimal WithdrawAmount { get; set; }
         public string? Particulars { get; set; }
     }

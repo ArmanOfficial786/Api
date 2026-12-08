@@ -65,22 +65,15 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                 var page = isVisual ? VPageSetting : NPageSetting;
 
                 var dataKey = ReportCacheKey.ForData(
-                    request, ReportName, userIdClaim, nameof(request.VisualReport));
-                var reportKey = $"{dataKey}_{(isVisual ? "VISUAL" : "NORMAL")}_{page.CacheTag}";
+                    request.WithoutOrder(), ReportName, userIdClaim, nameof(request.VisualReport));
+                var reportKey = $"{dataKey}_{(isVisual ? "VISUAL" : "NORMAL")}_{request.OrderKey}_{page.CacheTag}";
 
                 var cached = await ReportExportHelper.TryServeAsync(
                     reportKey, upperFormat, ReportName, pdfView: request.VisualReport,
                     _jsReportService, _reportFileResponse, _logger, page, ct);
                 if (cached != null) return cached;
 
-                var branchIdForHeader = !request.SameCompanyName
-                    && !string.IsNullOrEmpty(request.BranchIds)
-                    && request.BranchIds != "-1"
-                    && !request.BranchIds.Contains(',')
-                        ? request.BranchIds
-                        : "";
-
-                var headerTask = _headers.GetAsync(branchIdForHeader, ct);
+                var headerTask = _headers.GetAsync(null, ct);
                 var dataTask = _dataCache.GetOrLoadAsync(dataKey, async () =>
                 {
                     var loaded = await _depositService.GetDepositUnverified(request);
@@ -94,10 +87,13 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                 if (data == null)
                     return NotFound(new { success = false, StatusCode = 400, message = "No data found" });
 
+                // sorts a COPY: the cached list is shared between requests
+                var rows = ReportSorter.Sort(data.Rows, request.OrderBy);
+
                 var reportData = new Dictionary<string, object>
                 {
-                    { "Rows", data.Rows },
-                    { "TotalRecords", data.TotalRecords },
+                    { "Rows", rows },
+                    { "TotalRecords", rows.Count },
                     { "VerifiedCount", data.VerifiedCount },
                     { "UnverifiedCount", data.UnverifiedCount },
                     { "HeaderDataSet", await headerTask },
@@ -105,7 +101,6 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                     { "ToDate", request.ToDate ?? "" },
                     { "BranchName", request.BranchName ?? "" },
                     { "ReportType", request.ReportType ?? "" },
-                    { "OrderBy", request.OrderBy },
                     { "VisualReport", request.VisualReport },
                     { "Format", upperFormat },
                     { "PageSetting", page }
@@ -122,7 +117,7 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
 
                 return await ReportExportHelper.CompleteAsync(
                     html, reportKey, upperFormat, ReportName, pdfView: request.VisualReport,
-                    totalRecords: data.Rows.Count,
+                    totalRecords: rows.Count,
                     _jsReportService, _reportFileResponse, _logger, page, ct);
             }
             catch (Exception ex)

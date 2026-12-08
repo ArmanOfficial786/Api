@@ -75,9 +75,6 @@
         }
     }
 
-    if (rows.Count > 0)
-    {
-        table.Total("Total Records", ColumnCount - 1, totalRecords.ToString());
-    }
+
 }
 @await Html.PartialAsync("_SheetReport", table.Build())

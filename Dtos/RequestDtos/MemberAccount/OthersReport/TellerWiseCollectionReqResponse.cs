@@ -1,4 +1,6 @@
-﻿namespace NexgenCosysReport.Dtos.RequestDtos.MemberAccount.OthersReport
+﻿using NexgenCosysReport.Utils.Report;
+
+namespace NexgenCosysReport.Dtos.RequestDtos.MemberAccount.OthersReport
 {
     public class TellerWiseCollectionRequestDto
     {
@@ -14,13 +16,18 @@
         public string? TellerName { get; set; }
         public string? MemberId { get; set; }
         public string? Date { get; set; }
+        [SortKey]
         public string? BillNo { get; set; }
         public string? Details { get; set; }
+        [SortKey(Name = "ShareReturn", Desc = true)]
         public decimal? ShareAmount { get; set; }
+        [SortKey(Name = "SavingsWidthrawl", Desc = true)]
         public decimal? SavingAmount { get; set; }
+        [SortKey(Name = "LoanIssue", Desc = true)]
         public decimal? LoanPrinciple { get; set; }
         public decimal? LoanInterest { get; set; }
         public decimal? LoanPenalty { get; set; }
+        [SortKey(Name = "MisscellaneousAtm", Desc = true)]
         public decimal? MiscellaneousAmount { get; set; }
 
         // Not from SQL - computed for display

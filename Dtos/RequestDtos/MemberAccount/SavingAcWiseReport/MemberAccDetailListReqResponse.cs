@@ -1,7 +1,9 @@
 ﻿// Dtos/RequestDtos/MemberAccount/MemberAccountDetailNoRequest.cs
+using NexgenCosysReport.Utils.Report;
+
 namespace NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport
 {
-    public class MemberAccountDetailNoRequest
+    public class MemberAccountDetailNoRequest : OrderedReportRequest
     {
         public string TillDate { get; set; } = string.Empty;   // Nepali "yyyy/MM/dd"
         public string? BranchIds { get; set; }                 // comma-separated
@@ -13,7 +15,6 @@ namespace NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport
         public string? SavingTypeId { get; set; }              // SycDepositTypeId
         public string? ShareTypeId { get; set; }               // ShmShareTypeId
         public string? LoanTypeId { get; set; }                // LmtLoanTypeMasterId
-        public string OrderBy { get; set; } = "Member Name";
         public bool SameCompanyName { get; set; } = true;
         public bool VisualReport { get; set; } = false;
     }
@@ -22,12 +23,17 @@ namespace NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport
     // SN | MemberId | Name | Address | Contact No | Saving | Share | Loan
     public class MemberAccountDetailNoRowDto
     {
+        [SortKey(DashPrefix = true)]
         public string? MemberId { get; set; }
+        [SortKey]
         public string? Name { get; set; }
         public string? Address { get; set; }
         public string? ContactNo { get; set; }
+        [SortKey(Desc = true)]
         public decimal Saving { get; set; }
+        [SortKey(Desc = true)]
         public decimal Share { get; set; }
+        [SortKey(Desc = true)]
         public decimal Loan { get; set; }
     }
 
