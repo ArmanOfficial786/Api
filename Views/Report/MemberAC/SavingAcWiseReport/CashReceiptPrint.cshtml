@@ -1,0 +1,378 @@
+﻿@using System.Globalization
+@using System.Net
+@using System.Text
+@using NexgenCosysReport.Dtos.ReportDtos
+@using NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport
+@using NexgenCosysReport.Services.ReportService.Table
+@model Dictionary<string, object>
+@{
+    Layout = null;
+
+    var data = (CashReceiptPrintData)Model["Data"];
+    var request = (CashReceiptPrintRequest)Model["Request"];
+    var isNepali = Model.TryGetValue("IsNepali", out var nv) && nv is true;
+    var isDetail = Model.TryGetValue("IsDetail", out var dv) && dv is true;
+
+    // Print date: BS date from the data when available (optional GeneratedOn property), else Model value, else today
+    var dataDate = data.GetType().GetProperty("GeneratedOn")?.GetValue(data) as string;
+    var generatedOn = !string.IsNullOrWhiteSpace(dataDate)
+        ? dataDate.Trim()
+        : Model.TryGetValue("GeneratedOn", out var gv) && gv != null && !string.IsNullOrWhiteSpace(gv.ToString())
+            ? gv.ToString()!
+            : DateTime.Now.ToString("yyyy/MM/dd");
+
+    string E(string? text) => WebUtility.HtmlEncode(text ?? "");
+    string Show(string? value) => string.IsNullOrWhiteSpace(value) ? "" : value.Trim();
+    string Amount(decimal value) => value < 0 ? $"({Math.Abs(value).ToString("N2", CultureInfo.InvariantCulture)})" : value.ToString("N2", CultureInfo.InvariantCulture);
+    bool IsNumber(string? text) => !string.IsNullOrWhiteSpace(text)
+        && decimal.TryParse(text.Replace("(", "-").Replace(")", "").Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out _);
+    decimal Num(string? text) => decimal.TryParse((text ?? "").Replace("(", "-").Replace(")", "").Trim(),
+        NumberStyles.Any, CultureInfo.InvariantCulture, out var value) ? value : 0m;
+    string Key(string column) => new string(column.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+    bool IsSn(string column) => Key(column) is "sn" or "sno" or "srno" or "slno" or "serialno";
+
+    string? Canon(string column) => Key(column) switch
+    {
+        "memberid" => "MemberId",
+        "membername" or "name" => "MemberName",
+        "accountno" or "accountnumber" => "AccountNo",
+        "transactionon" or "transactiononbs" or "transactiondate" or "date" => "TransactionOn",
+        "cashreceived" or "received" => "CashReceived",
+        "cashwithdrawl" or "cashwithdrawal" or "withdrawl" or "withdrawal" => "CashWithdrawl",
+        _ => null
+    };
+
+    bool IsLegacy(string? text) => isNepali
+        && !string.IsNullOrWhiteSpace(text)
+        && !text.Any(ch => ch >= '\u0900' && ch <= '\u097F');
+    string LegacyStyle(string? text, int pt) => IsLegacy(text)
+        ? " style=\"font-family:'Preeti',Arial,sans-serif;font-size:" + pt + "pt\""
+        : "";
+
+    // Logo may be a URL, a data: URI, a bare base64 string or a byte[]
+    string? LogoSrc(object? raw)
+    {
+        if (raw == null) return null;
+        if (raw is byte[] bytes) return bytes.Length == 0 ? null : "data:image/png;base64," + Convert.ToBase64String(bytes);
+        var s = raw.ToString()?.Trim();
+        if (string.IsNullOrEmpty(s)) return null;
+        if (s.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+            || s.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+            || s.StartsWith("/")) return s;
+        return "data:image/png;base64," + s;
+    }
+
+    var l = new
+    {
+        BillTitle = isNepali ? "रसिद" : "Receipt",
+        BillGeneratedOn = isNepali ? "प्रिन्ट मिति :" : "Report Generated On :",
+        MemberId = isNepali ? "सदस्य आईडी :" : "Member Id :",
+        MemberName = isNepali ? "सदस्यको नाम :" : "Member Name :",
+        BillNo = isNepali ? "बिल नं. :" : "Bill No :",
+        PaymentDate = isNepali ? "भुक्तानी मिति :" : "Payment Date :",
+        Particulars = isNepali ? "विवरण" : "Particulars",
+        AmountRs = isNepali ? "रकम (रु.)" : "Amount (Rs.)",
+        GrandTotal = isNepali ? "जम्मा :" : "Grand Total :",
+        ReceivedBy = isNepali ? "बुझिलिने :" : "Received By :",
+        Signature = isNepali ? "दस्तखत :" : "Signature:",
+        Phone = isNepali ? "फो.न. :" : "Phone No:",
+        Fax = isNepali ? "फ्याक्स न. :" : "Fax No :",
+        Email = isNepali ? "इमेल :" : "Email :",
+        Web = isNepali ? "वेबसाइट :" : "WebSite :",
+        Pan = isNepali ? "पयान न :" : "Pan No:"
+    };
+
+    ReportTable table;
+
+    if (isDetail)
+    {
+        var canonOrder = new[] { "MemberId", "MemberName", "AccountNo", "TransactionOn", "CashReceived", "CashWithdrawl" };
+        var all = data.Columns.Where(c => !IsSn(c)).ToList();
+        var known = all.Where(c => Canon(c) != null).OrderBy(c => Array.IndexOf(canonOrder, Canon(c))).ToList();
+        var cols = known.Count >= 4 ? known : all;
+
+        bool IsCash(string column) => Canon(column) is "CashReceived" or "CashWithdrawl";
+        bool IsNumericColumn(string column) => data.Rows.Count > 0 && data.Rows.All(r =>
+            !r.TryGetValue(column, out var cell) || string.IsNullOrWhiteSpace(cell) || IsNumber(cell));
+        Align AlignOf(string column) => IsCash(column) || (Canon(column) == null && IsNumericColumn(column))
+            ? Align.Right
+            : Align.Left;
+
+        string Heading(string column) => Canon(column) switch
+        {
+            "MemberId" => "Member Id",
+            "MemberName" => "Member Name",
+            "AccountNo" => "Account No.",
+            "TransactionOn" => "Transaction On",
+            "CashReceived" => "Cash Received",
+            "CashWithdrawl" => "Cash WithDrawl",
+            _ => column
+        };
+
+        double Width(string column) => Canon(column) switch
+        {
+            "MemberId" => 13,
+            "MemberName" => 26,
+            "AccountNo" => 15,
+            "TransactionOn" => 13,
+            "CashReceived" => 14,
+            "CashWithdrawl" => 14,
+            _ => 12
+        };
+
+        table = new ReportTable(Model, title: "Cash Receipt Detail Report", sheetName: "CashReceiptDetail");
+        table.Column("SN", 6, Align.Right);
+        foreach (var c in cols) table.Column(Heading(c), Width(c), AlignOf(c));
+
+        table.NoColumnHeader()
+            .Style(new ReportStyle
+            {
+                ZebraStripes = false,
+                HeaderBackground = "#fff",
+                TotalBackground = "#fff"
+            })
+            .Sizing(rowMm: 6, headerMm: 8, firstPageExtraMm: 60)
+            .Css(
+                "table.sheet-table tr.r-header th, table.sheet-table tr.r-data td, table.sheet-table tr.r-total td " +
+                "{ font-size: 9pt; line-height: 1.25; padding: 2px 5px; border: 1px solid #000; }\n" +
+                "table.sheet-table tr.r-header th { font-weight: bold; }\n" +
+                "table.sheet-table tr.r-data td { background: #fff; }\n" +
+                "table.sheet-table tr.r-total td { font-weight: bold; }");
+
+        table.MetaRow(Fmt.Labeled("Bill No:", Show(request.BillNo) is { Length: > 0 } bn ? bn : Show(data.BillNo)));
+        table.MetaRow(
+            Fmt.Labeled("Report Generated On:", generatedOn),
+            Fmt.Join(Fmt.Labeled("From Date :", Show(request.FromDate)), Fmt.Labeled("To Date :", Show(request.ToDate))));
+
+        table.Header();
+
+        var sn = 0;
+        foreach (var row in data.Rows)
+        {
+            var cells = new List<string> { (++sn).ToString() };
+            foreach (var c in cols)
+            {
+                var cell = row.TryGetValue(c, out var value) ? Show(value) : "";
+                if (IsCash(c)) cell = Num(cell) == 0 ? "" : Amount(Num(cell));
+                cells.Add(cell);
+            }
+            table.Data(cells.ToArray());
+        }
+
+        var totalIndex = cols.FindIndex(c => IsCash(c));
+        if (data.Rows.Count > 0 && totalIndex >= 0)
+        {
+            var totals = new List<string>();
+            for (var i = totalIndex; i < cols.Count; i++)
+            {
+                var column = cols[i];
+                totals.Add(IsCash(column)
+                    ? Amount(data.Rows.Sum(r => r.TryGetValue(column, out var value) ? Num(value) : 0m))
+                    : "");
+            }
+            table.Total("Grand Total :", totalIndex + 1, totals.ToArray());
+        }
+    }
+    else
+    {
+        var header = (Model.TryGetValue("ReceiptHeader", out var hv) ? hv as IEnumerable<CommonHeader> : null)?.FirstOrDefault();
+        var companyName = Show(header?.CompanyName);
+        var companyAddress = Show(header?.CompanyAddress);
+        var logo = LogoSrc(header?.CompanyLogo);
+
+        var pos = request.PrintOnPos;
+        var wantsTwo = pos || string.Equals(request.PrintType, "Double", StringComparison.OrdinalIgnoreCase);
+
+        string Line(string label, string? value) =>
+            string.IsNullOrWhiteSpace(value)
+                ? ""
+                : "<div><b>" + E(label) + "</b> <span class=\"rc-v\">" + E(Show(value)) + "</span></div>";
+
+        // ONE common header for Single, Double and POS
+        string HeaderBand()
+        {
+            var sb = new StringBuilder();
+            var contact = Line(l.Phone, header?.PhoneNo) + Line(l.Fax, header?.FaxNo)
+                        + Line(l.Email, header?.CompanyEmailId) + Line(l.Web, header?.CompanyWebSite)
+                        + Line(l.Pan, header?.PanNo);
+
+            var logoHtml = logo == null ? "" : "<img src=\"" + E(logo) + "\" alt=\"\" />";
+            var nameHtml = "<div class=\"rc-co\"" + LegacyStyle(companyName, 12) + ">" + E(companyName) + "</div>"
+                         + "<div class=\"rc-addr\"" + LegacyStyle(companyAddress, 8) + ">" + E(companyAddress) + "</div>";
+
+            if (pos)
+            {
+                sb.Append("<div class=\"rc-band-pos\">")
+                  .Append(logoHtml == "" ? "" : "<div class=\"rc-logo\">" + logoHtml + "</div>")
+                  .Append("<div class=\"rc-name\">").Append(nameHtml).Append("</div>")
+                  .Append("<div class=\"rc-ct\">").Append(contact).Append("</div></div>");
+            }
+            else
+            {
+                sb.Append("<table class=\"rc rc-band\"><tr>")
+                  .Append("<td class=\"rc-logo\">").Append(logoHtml).Append("</td>")
+                  .Append("<td class=\"rc-name\">").Append(nameHtml).Append("</td>")
+                  .Append("<td class=\"rc-ct\">").Append(contact).Append("</td>")
+                  .Append("</tr></table>");
+            }
+            return sb.ToString();
+        }
+
+        string Copy()
+        {
+            var sb = new StringBuilder();
+            sb.Append("<div class=\"rc-copy\">");
+
+            sb.Append("<div class=\"rc-title\">").Append(E(l.BillTitle)).Append("</div>");
+            sb.Append("<div class=\"rc-gen\"><b>").Append(E(l.BillGeneratedOn)).Append("</b> <b class=\"rc-v\">")
+              .Append(E(generatedOn)).Append("</b></div>");
+
+            // member box (fixed widths so ids and bill numbers never wrap)
+            if (pos)
+            {
+                sb.Append("<table class=\"rc rc-box rc-box-pos\"><colgroup><col style=\"width:34%\"><col style=\"width:66%\"></colgroup>")
+                  .Append("<tr><td class=\"rc-k\"><b>").Append(E(l.MemberId)).Append("</b></td><td class=\"rc-v rc-nw\">").Append(E(Show(data.MemberId))).Append("</td></tr>")
+                  .Append("<tr><td class=\"rc-k\"><b>").Append(E(l.MemberName)).Append("</b></td><td class=\"rc-v\">").Append(E(Show(data.MemberName))).Append("</td></tr>")
+                  .Append("<tr><td class=\"rc-k\"><b>").Append(E(l.BillNo)).Append("</b></td><td class=\"rc-v rc-nw\">").Append(E(Show(data.BillNo))).Append("</td></tr>")
+                  .Append("<tr><td class=\"rc-k\"><b>").Append(E(l.PaymentDate)).Append("</b></td><td class=\"rc-v rc-nw\">").Append(E(Show(data.PaymentDate))).Append("</td></tr>")
+                  .Append("</table>");
+            }
+            else
+            {
+                sb.Append("<table class=\"rc rc-box\"><colgroup><col style=\"width:16%\"><col style=\"width:25%\"><col style=\"width:19%\"><col style=\"width:40%\"></colgroup>")
+                  .Append("<tr><td class=\"rc-k\"><b>").Append(E(l.MemberId)).Append("</b></td><td class=\"rc-v rc-nw\">").Append(E(Show(data.MemberId))).Append("</td>")
+                  .Append("<td class=\"rc-k\"><b>").Append(E(l.MemberName)).Append("</b></td><td class=\"rc-v\">").Append(E(Show(data.MemberName))).Append("</td></tr>")
+                  .Append("<tr><td class=\"rc-k\"><b>").Append(E(l.BillNo)).Append("</b></td><td class=\"rc-v rc-nw\">").Append(E(Show(data.BillNo))).Append("</td>")
+                  .Append("<td class=\"rc-k\"><b>").Append(E(l.PaymentDate)).Append("</b></td><td class=\"rc-v rc-nw\">").Append(E(Show(data.PaymentDate))).Append("</td></tr>")
+                  .Append("</table>");
+            }
+
+            // particulars grid
+            sb.Append("<table class=\"rc rc-items\"><tr><th>").Append(E(l.Particulars)).Append("</th><th class=\"r\">")
+              .Append(E(l.AmountRs)).Append("</th></tr>");
+
+            if (data.Rows.Count == 0)
+                sb.Append("<tr><td>&nbsp;</td><td class=\"r\">&nbsp;</td></tr>");
+
+            foreach (var row in data.Rows)
+            {
+                var particulars = row.TryGetValue("Particulars", out var p) ? Show(p) : "";
+                var amountText = row.TryGetValue("Amount", out var a) ? Show(a) : "";
+                var amountCell = Num(amountText) == 0 ? "" : Amount(Num(amountText));
+
+                sb.Append("<tr><td>").Append(string.IsNullOrEmpty(particulars) ? "&nbsp;" : E(particulars)).Append("</td>")
+                  .Append("<td class=\"r\">").Append(string.IsNullOrEmpty(amountCell) ? "&nbsp;" : E(amountCell)).Append("</td></tr>");
+            }
+            sb.Append("</table>");
+
+            // grand total + words
+            sb.Append("<table class=\"rc rc-total\"><tr><td><b>").Append(E(l.GrandTotal)).Append("</b></td><td class=\"r\"><b>")
+              .Append(data.Balance != 0 ? E(Amount(data.Balance)) : "").Append("</b></td></tr></table>");
+            sb.Append("<div class=\"rc-words\">").Append(E(data.AmountInWords)).Append("</div>");
+
+            // received by / signature
+            sb.Append("<table class=\"rc rc-sign\"><tr><td class=\"rc-rb\"><b>").Append(E(l.ReceivedBy)).Append("</b> <span class=\"rc-v\">")
+              .Append(E(Show(data.ReceivedBy))).Append("</span></td><td class=\"rc-sg\"><b>").Append(E(l.Signature)).Append("</b></td></tr></table>");
+
+            sb.Append("</div>");
+            return sb.ToString();
+        }
+
+        var copy = Copy();
+        var html = new StringBuilder();
+        html.Append("<div class=\"rc-page").Append(pos ? " rc-pos" : "").Append("\">");
+        html.Append(HeaderBand());
+
+        if (pos)
+        {
+            html.Append(copy);
+            if (wantsTwo) html.Append("<div class=\"rc-cut\"></div>").Append(copy);
+        }
+        else
+        {
+            // Single = same layout as Double with the right half left empty
+            html.Append("<table class=\"rc rc-pair\"><tr><td>").Append(copy).Append("</td>")
+                .Append("<td class=\"rc-gap").Append(wantsTwo ? " rc-cutline" : "").Append("\"></td>")
+                .Append("<td>").Append(wantsTwo ? copy : "").Append("</td></tr></table>");
+        }
+        html.Append("</div>");
+
+        var css =
+            "table.sheet-table tr.meta-title, table.sheet-table tr.meta-spacer { display: none; }\n" +
+            // keep the receipt at the TOP of the page: no fixed row height, no vertical centering
+            "table.sheet-table tr.r-data { height: auto !important; }\n" +
+            "table.sheet-table tr.r-data td { border: 0; padding: 0; background: #fff; vertical-align: top !important; height: auto !important; }\n" +
+
+            // base for all inner tables
+            "table.sheet-table table.rc { width: 100%; border-collapse: collapse; table-layout: auto; }\n" +
+            "table.sheet-table table.rc tr { height: auto; }\n" +
+            "table.sheet-table table.rc td, table.sheet-table table.rc th { padding: 0 2px; border: 0; vertical-align: top; overflow: visible; font-size: 8pt; }\n" +
+            ".rc-page { font-family: 'Times New Roman', Times, serif; font-size: 8pt; }\n" +
+            ".rc-v { font-family: Arial, sans-serif; }\n" +
+            ".rc-nw { white-space: nowrap; }\n" +
+
+            // common header band
+            "table.sheet-table table.rc-band { border-bottom: 1.5px solid #000; margin-bottom: 4px; }\n" +
+            "table.sheet-table table.rc-band td.rc-logo { width: 30mm; vertical-align: middle; padding-bottom: 2px; }\n" +
+            ".rc-logo img { max-width: 28mm; max-height: 16mm; object-fit: contain; }\n" +
+            "table.sheet-table table.rc-band td.rc-name { text-align: center; vertical-align: middle; padding-bottom: 2px; }\n" +
+            "table.sheet-table table.rc-band td.rc-ct { width: 62mm; font-size: 7pt; line-height: 1.35; padding-bottom: 2px; }\n" +
+            ".rc-co { font-size: 14pt; font-weight: bold; line-height: 1.15; }\n" +
+            ".rc-addr { font-size: 8pt; font-weight: bold; line-height: 1.2; }\n" +
+            ".rc-ct div { font-size: 7pt; line-height: 1.35; }\n" +
+
+            // POS header (stacked, centred)
+            ".rc-band-pos { text-align: center; border-bottom: 1.5px solid #000; padding-bottom: 3px; margin-bottom: 4px; }\n" +
+            ".rc-band-pos .rc-logo img { max-width: 22mm; max-height: 14mm; }\n" +
+
+            // receipts side by side
+            "table.sheet-table table.rc-pair { table-layout: fixed; }\n" +
+            "table.sheet-table table.rc-pair > tbody > tr > td { width: 48.5%; padding: 0; }\n" +
+            "table.sheet-table table.rc-pair > tbody > tr > td.rc-gap { width: 3%; }\n" +
+            "table.sheet-table table.rc-pair > tbody > tr > td.rc-cutline { border-left: 1px dashed #888; }\n" +
+            ".rc-copy { page-break-inside: avoid; }\n" +
+            ".rc-cut { height: 4mm; border-bottom: 1px dashed #888; margin-bottom: 4mm; }\n" +
+
+            // title + date
+            ".rc-title { text-align: center; font-size: 15pt; font-weight: bold; text-decoration: underline; padding: 2px 0 1px 0; }\n" +
+            ".rc-gen { font-size: 7pt; padding: 1px 2px 4px 2px; }\n" +
+
+            // member box
+            "table.sheet-table table.rc-box { table-layout: fixed; border: 1px solid #000; border-bottom: 0; }\n" +
+            "table.sheet-table table.rc-box td { padding: 2px 4px; font-size: 8pt; word-break: break-word; }\n" +
+            "table.sheet-table table.rc-box td.rc-k { white-space: nowrap; }\n" +
+            "table.sheet-table table.rc-box-pos { border-bottom: 1px solid #000; }\n" +
+
+            // particulars grid
+            "table.sheet-table table.rc-items th, table.sheet-table table.rc-items td { border: 1px solid #000; padding: 2px 4px; }\n" +
+            "table.sheet-table table.rc-items th { font-size: 9pt; font-weight: bold; text-align: left; }\n" +
+            "table.sheet-table table.rc-items td { font-family: Arial, sans-serif; font-size: 8pt; word-break: break-word; }\n" +
+            "table.sheet-table table.rc-items th.r, table.sheet-table table.rc-items td.r { text-align: right; width: 24%; }\n" +
+
+            // total, words, signature
+            "table.sheet-table table.rc-total { margin-top: 3px; }\n" +
+            "table.sheet-table table.rc-total td { font-size: 9pt; padding-top: 3px; }\n" +
+            "table.sheet-table table.rc-total td.r { text-align: right; }\n" +
+            ".rc-words { font-size: 8pt; font-weight: bold; padding: 4px 2px 0 2px; }\n" +
+            "table.sheet-table table.rc-sign td { border-bottom: 1px solid #000; padding-top: 12mm; font-size: 8pt; }\n" +
+            "table.sheet-table table.rc-sign td.rc-sg { width: 40%; }\n";
+
+        if (isNepali)
+            css += "@font-face { font-family: 'Preeti'; src: local('Preeti'), local('Preeti Normal'), local('PreetiNormal'); }\n";
+
+        table = new ReportTable(Model, title: l.BillTitle, sheetName: "CashReceipt");
+        table.Column("Receipt", 100);
+        table.NoColumnHeader()
+            .Style(new ReportStyle
+            {
+                ZebraStripes = false,
+                HeaderBackground = "#fff",
+                TotalBackground = "#fff"
+            })
+            .Sizing(rowMm: 8, headerMm: 0, firstPageExtraMm: 0)
+            .Css(css);
+
+        table.Data(ReportCell.Raw(html.ToString()));
+    }
+}
+@await Html.PartialAsync("_SheetReport", table.Build())

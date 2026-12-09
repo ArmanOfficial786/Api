@@ -83,6 +83,23 @@ public partial class AppDbContext : Microsoft.EntityFrameworkCore.DbContext
 
     public virtual DbSet<SycDepositMethodType> SycDepositMethodTypes { get; set; }
 
+    public virtual DbSet<AcoMiscellaneousCharge> AcoMiscellaneousCharges { get; set; }
+
+    public virtual DbSet<AcoTransaction> AcoTransactions { get; set; }
+
+    public virtual DbSet<AcoTransactionType> AcoTransactionTypes { get; set; }
+
+    public virtual DbSet<MamChequeWithdraw> MamChequeWithdraws { get; set; }
+
+    public virtual DbSet<ShmShareAllotment> ShmShareAllotments { get; set; }
+
+    public virtual DbSet<SycFundPaymentType> SycFundPaymentTypes { get; set; }
+    public virtual DbSet<AcoAccountType> AcoAccountTypes { get; set; }
+    public virtual DbSet<AcoLedgerOpeningType> AcoLedgerOpeningTypes { get; set; }
+    public virtual DbSet<MamChequeIssue> MamChequeIssues { get; set; }
+    public virtual DbSet<MamChequeWithdrawStatus> MamChequeWithdrawStatuses { get; set; }
+
+
     //==============================================================================
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) { }
 
@@ -974,6 +991,304 @@ public partial class AppDbContext : Microsoft.EntityFrameworkCore.DbContext
 
             entity.Property(e => e.SycDepositMethodTypeId).ValueGeneratedNever();
             entity.Property(e => e.DepositMethodType).HasMaxLength(100);
+            entity.Property(e => e.Description).HasColumnType("ntext");
+        });
+        modelBuilder.Entity<AcoLedgerHead>(entity =>
+        {
+            entity.ToTable("AcoLedgerHead");
+
+            entity.Property(e => e.CreatedOn).HasColumnType("datetime");
+            entity.Property(e => e.Description).HasColumnType("ntext");
+            entity.Property(e => e.IsActive).HasDefaultValue(true, "DF_AcoLedgerHead_IsActive");
+            entity.Property(e => e.IsEditable).HasDefaultValue(true, "DF_AcoLedgerHead_IsEditable");
+            entity.Property(e => e.IsNaturalValue).HasComment("1=Never go to minus, 0=no checking");
+            entity.Property(e => e.LastModifiedOn).HasColumnType("datetime");
+            entity.Property(e => e.LedgerHead).HasMaxLength(255);
+            entity.Property(e => e.LedgerNo).HasMaxLength(10);
+            entity.Property(e => e.OpeningBalance).HasColumnType("numeric(18, 2)");
+
+            entity.HasOne<AcoAccountType>()
+                .WithMany()
+                .HasForeignKey(e => e.AcoAccountTypeId)
+                .HasConstraintName("FK_AcoLedgerHead_AcoAccountType");
+
+            entity.HasOne<AcoLedgerOpeningType>()
+                .WithMany()
+                .HasForeignKey(e => e.AcoLedgerOpeningTypeId)
+                .HasConstraintName("FK_AcoLedgerHead_AcoLedgerOpeningType");
+        });
+
+        modelBuilder.Entity<AcoMiscellaneousCharge>(entity =>
+        {
+            entity.ToTable("AcoMiscellaneousCharges");
+            entity.HasKey(e => e.AcoMiscellaneousChargesId);
+
+            entity.Property(e => e.Commission)
+                .HasColumnType("numeric(18, 2)")
+                .HasColumnName("Commission%");
+            entity.Property(e => e.CreatedOn).HasColumnType("datetime");
+            entity.Property(e => e.Description).HasColumnType("ntext");
+            entity.Property(e => e.IsActive).HasDefaultValue(true, "DF_MamMiscellaneous_IsActive");
+            entity.Property(e => e.LastModifiedOn).HasColumnType("datetime");
+            entity.Property(e => e.MiscellaneousCharges).HasMaxLength(100);
+        });
+
+        modelBuilder.Entity<AcoTransaction>(entity =>
+        {
+            entity.ToTable("AcoTransaction");
+
+            entity.HasIndex(e => e.LmtLoanIssueId, "NonClusteredIndex-LmtLoanIssueId");
+
+            entity.HasIndex(e => e.MamAccountOpeningId, "NonClusteredIndex-MamAccountOpeningId");
+
+            entity.Property(e => e.CashReceived).HasColumnType("numeric(18, 2)");
+            entity.Property(e => e.CashWithdrawl).HasColumnType("numeric(18, 2)");
+            entity.Property(e => e.ChequeClearanceOn).HasColumnType("datetime");
+            entity.Property(e => e.ChequeClearanceOnBs).HasMaxLength(50);
+            entity.Property(e => e.ChequeClearanceSendOn).HasColumnType("datetime");
+            entity.Property(e => e.ChequeClearanceSendOnBs).HasMaxLength(50);
+            entity.Property(e => e.ChequeInstitutionName).HasMaxLength(200);
+            entity.Property(e => e.ChequeNo).HasMaxLength(50);
+            entity.Property(e => e.CreatedOn).HasColumnType("datetime");
+            entity.Property(e => e.DepositOrWithdrawlBy).HasMaxLength(100);
+            entity.Property(e => e.Description).HasColumnType("ntext");
+            entity.Property(e => e.IsActive).HasDefaultValue(true, "DF_AcoCashReceived_IsActive");
+            entity.Property(e => e.LastModifiedOn).HasColumnType("datetime");
+            entity.Property(e => e.TransactionNumber).HasColumnType("numeric(18, 0)");
+            entity.Property(e => e.TransactionOn).HasColumnType("datetime");
+            entity.Property(e => e.TransactionOnBs)
+                .HasMaxLength(50)
+                .IsUnicode(false);
+            entity.Property(e => e.ValueTransactionOn).HasColumnType("datetime");
+            entity.Property(e => e.ValueTransactionOnBs).HasMaxLength(10);
+
+            entity.HasOne(d => d.AcoLedgerHead).WithMany(p => p.AcoTransactions)
+                .HasForeignKey(d => d.AcoLedgerHeadId)
+                .HasConstraintName("FK_AcoTransaction_AcoLedgerHead");
+
+            entity.HasOne(d => d.AcoMiscellaneousCharges).WithMany(p => p.AcoTransactions)
+                .HasForeignKey(d => d.AcoMiscellaneousChargesId)
+                .HasConstraintName("FK_AcoTransaction_AcoMiscellaneousCharges");
+
+            entity.HasOne(d => d.AcoTransactionType).WithMany(p => p.AcoTransactions)
+                .HasForeignKey(d => d.AcoTransactionTypeId)
+                .HasConstraintName("FK_AcoTransaction_AcoTransactionType");
+
+            entity.HasOne(d => d.MamChequeWithdraw).WithMany(p => p.AcoTransactions)
+                .HasForeignKey(d => d.MamChequeWithdrawId)
+                .HasConstraintName("FK_AcoTransaction_AcoChequeWithdraw");
+
+            entity.HasOne(d => d.ShmShareAllotment).WithMany(p => p.AcoTransactions)
+                .HasForeignKey(d => d.ShmShareAllotmentId)
+                .HasConstraintName("FK_AcoTransaction_ShmShareAllotment");
+
+            entity.HasOne(d => d.SycFundPaymentType).WithMany(p => p.AcoTransactions)
+                .HasForeignKey(d => d.SycFundPaymentTypeId)
+                .HasConstraintName("FK_AcoTransaction_SycFundPaymentType");
+
+            entity.HasOne<MemMemberRegistration>()
+                .WithMany()
+                .HasForeignKey(e => e.MemMemberRegistrationId)
+                .HasConstraintName("FK_AcoTransaction_MemMemberRegistration");
+
+            entity.HasOne<MamAccountOpening>()
+                .WithMany()
+                .HasForeignKey(e => e.MamAccountOpeningId)
+                .HasConstraintName("FK_AcoTransaction_MamAccountOpening");
+
+            entity.HasOne<LmtLoanIssue>()
+                .WithMany()
+                .HasForeignKey(e => e.LmtLoanIssueId)
+                .HasConstraintName("FK_AcoTransaction_LmtLoanIssue");
+
+            entity.HasOne<HurCollector>()
+                .WithMany()
+                .HasForeignKey(e => e.HurCollectorId)
+                .HasConstraintName("FK_AcoTransaction_HurCollector");
+
+            entity.HasOne<UsmOffice>()
+                .WithMany()
+                .HasForeignKey(e => e.UsmOfficeId)
+                .HasConstraintName("FK_AcoTransaction_UsmOffice");
+
+            entity.HasOne<AcoVoucher>()
+                .WithMany()
+                .HasForeignKey(e => e.AcoVoucherId)
+                .HasConstraintName("FK_AcoTransaction_AcoVoucher");
+
+            entity.HasOne<AcoVoucher>()
+                .WithMany()
+                .HasForeignKey(e => e.AcoReverseVoucherId)
+                .HasConstraintName("FK_AcoTransaction_AcoVoucher1");
+
+            entity.HasOne<MamAccountOpening>()
+                .WithMany()
+                .HasForeignKey(e => e.InterestOfMamaccountOpeningId)
+                .HasConstraintName("FK_AcoTransaction_InterestOfMamaccountOpeningId");
+
+            entity.HasOne<SycMemberGroup>()
+                .WithMany()
+                .HasForeignKey(e => e.SycMemberGroupId)
+                .HasConstraintName("FK_AcoTransaction_SycMemberGroup");
+
+            entity.HasOne<SycCollectionCenter>()
+                .WithMany()
+                .HasForeignKey(e => e.SycCollectionCenterId)
+                .HasConstraintName("FK_AcoTransaction_SycCollectionCenter");
+        });
+
+        modelBuilder.Entity<AcoTransactionType>(entity =>
+        {
+            entity.ToTable("AcoTransactionType");
+
+            entity.Property(e => e.AcoTransactionTypeId).ValueGeneratedNever();
+            entity.Property(e => e.Descr)
+                .HasDefaultValue("DS")
+                .HasColumnName("DESCR");
+            entity.Property(e => e.Description).HasColumnType("ntext");
+            entity.Property(e => e.TransactionType).HasMaxLength(50);
+        });
+
+        modelBuilder.Entity<MamChequeWithdraw>(entity =>
+        {
+            entity.HasKey(e => e.MamChequeWithdrawId).HasName("PK_AcoChequeWithdraw");
+
+            entity.ToTable("MamChequeWithdraw");
+
+            entity.Property(e => e.ChequeNo).HasMaxLength(255);
+            entity.Property(e => e.CreatedOn).HasColumnType("datetime");
+            entity.Property(e => e.CreatedOnBs).HasMaxLength(50);
+            entity.Property(e => e.LastModifiedOn).HasColumnType("datetime");
+            entity.Property(e => e.LastModifiedOnBs).HasMaxLength(50);
+            entity.Property(e => e.Remarks).HasColumnType("ntext");
+
+            entity.HasOne<MamChequeWithdrawStatus>()
+                .WithMany()
+                .HasForeignKey(e => e.MamChequeWithdrawStatusId);
+
+            entity.HasOne<MamAccountOpening>()
+                .WithMany()
+                .HasForeignKey(e => e.MamAccountOpeningId);
+
+            entity.HasOne<MamChequeIssue>()
+                .WithMany()
+                .HasForeignKey(e => e.MamChequeIssueId);
+
+            entity.HasOne<UsmOffice>()
+                .WithMany()
+                .HasForeignKey(e => e.UsmOfficeId);
+        });
+
+        modelBuilder.Entity<ShmShareAllotment>(entity =>
+        {
+            entity.ToTable("ShmShareAllotment");
+
+            entity.Property(e => e.CertificateNo).HasColumnType("numeric(18, 0)");
+            entity.Property(e => e.CreatedOn).HasColumnType("datetime");
+            entity.Property(e => e.CreatedOnBs).HasMaxLength(50);
+            entity.Property(e => e.IsActive).HasDefaultValue(true, "DF_ShmShareAllotment_IsActive");
+            entity.Property(e => e.LastModifiedOn).HasColumnType("datetime");
+            entity.Property(e => e.LastModifiedOnBs).HasMaxLength(50);
+            entity.Property(e => e.Remarks).HasColumnType("ntext");
+            entity.Property(e => e.ShareFaceValue).HasColumnType("numeric(18, 2)");
+            entity.Property(e => e.ShareHoldingPeriodFromOn).HasColumnType("datetime");
+            entity.Property(e => e.ShareHoldingPeriodFromOnBs).HasMaxLength(50);
+            entity.Property(e => e.ShareNo).HasColumnType("numeric(18, 0)");
+            entity.Property(e => e.ShareNoFrom).HasColumnType("numeric(18, 0)");
+
+            entity.HasOne<MemMemberRegistration>()
+                .WithMany()
+                .HasForeignKey(e => e.MemMemberRegistrationId);
+
+            entity.HasOne<UsmOffice>()
+                .WithMany()
+                .HasForeignKey(e => e.UsmOfficeId);
+
+            entity.HasOne<ShmShareType>()
+                .WithMany()
+                .HasForeignKey(e => e.ShmShareTypeId);
+            entity.Property(e => e.ShareNoTo).HasColumnType("numeric(18, 0)");
+            entity.Property(e => e.SharePremium).HasColumnType("numeric(18, 2)");
+            entity.Property(e => e.SharePurchaseAmount).HasColumnType("numeric(18, 2)");
+            entity.Property(e => e.SharePurchaseOn).HasColumnType("datetime");
+            entity.Property(e => e.SharePurchaseOnBs)
+                .HasMaxLength(50)
+                .IsUnicode(false);
+            entity.Property(e => e.ShareReturnedOn).HasColumnType("datetime");
+            entity.Property(e => e.ShareReturnedOnBs)
+                .HasMaxLength(50)
+                .IsUnicode(false);
+            entity.Property(e => e.ShareTransferredOn).HasColumnType("datetime");
+            entity.Property(e => e.ShareTransferredOnBs)
+                .HasMaxLength(50)
+                .IsUnicode(false);
+            entity.Property(e => e.TobeReturnedShare).HasColumnType("numeric(18, 0)");
+            entity.Property(e => e.VerfiedOn).HasColumnType("datetime");
+        });
+
+        modelBuilder.Entity<SycFundPaymentType>(entity =>
+        {
+            entity.ToTable("SycFundPaymentType");
+
+            entity.Property(e => e.CreatedOn).HasColumnType("datetime");
+            entity.Property(e => e.IsActive).HasDefaultValue(true, "DF_SycFundPaymentType_IsActive");
+            entity.Property(e => e.LastModifiedOn).HasColumnType("datetime");
+            entity.Property(e => e.TypeName).HasMaxLength(200);
+        });
+
+        modelBuilder.Entity<AcoAccountType>(entity =>
+        {
+            entity.ToTable("AcoAccountType");
+
+            entity.Property(e => e.AcoAccountTypeId).ValueGeneratedNever();
+            entity.Property(e => e.AccountType).HasMaxLength(100);
+        });
+
+        modelBuilder.Entity<AcoLedgerOpeningType>(entity =>
+        {
+            entity.ToTable("AcoLedgerOpeningType");
+
+            entity.Property(e => e.AcoLedgerOpeningTypeId).ValueGeneratedNever();
+            entity.Property(e => e.IsActive).HasDefaultValue(true, "DF_AcoLedgerOpeningType_IsActive");
+            entity.Property(e => e.LedgerOpeningType)
+                .HasMaxLength(2)
+                .IsUnicode(false)
+                .IsFixedLength();
+        });
+        modelBuilder.Entity<MamChequeIssue>(entity =>
+        {
+            entity.HasKey(e => e.MamChequeIssueId).HasName("PK_AcoChequeIssue");
+
+            entity.ToTable("MamChequeIssue");
+
+            entity.Property(e => e.ChequeIssueOn).HasColumnType("datetime");
+            entity.Property(e => e.ChequeIssueOnBs)
+                .HasMaxLength(50)
+                .IsUnicode(false);
+            entity.Property(e => e.ChequeNoFrom).HasMaxLength(255);
+            entity.Property(e => e.ChequeNoTo).HasMaxLength(255);
+            entity.Property(e => e.ChequePrintStatus)
+                .HasMaxLength(1)
+                .IsUnicode(false)
+                .IsFixedLength();
+            entity.Property(e => e.CreatedBy).HasComment("Y = printed, N= not printed");
+            entity.Property(e => e.CreatedOn).HasColumnType("datetime");
+            entity.Property(e => e.CreatedOnBs).HasMaxLength(50);
+            entity.Property(e => e.IsActive).HasDefaultValue(true, "DF_AcoChequeIssue_IsActive");
+            entity.Property(e => e.LastModifiedOn).HasColumnType("datetime");
+            entity.Property(e => e.LastModifiedOnBs).HasMaxLength(50);
+            entity.Property(e => e.NoOfSlip).HasColumnType("numeric(18, 0)");
+            entity.Property(e => e.Remarks).HasColumnType("ntext");
+        });
+
+        modelBuilder.Entity<MamChequeWithdrawStatus>(entity =>
+        {
+            entity.HasKey(e => e.MamChequeWithdrawStatusId).HasName("PK_AcoChequeWithdrawStatus");
+
+            entity.ToTable("MamChequeWithdrawStatus");
+
+            entity.Property(e => e.MamChequeWithdrawStatusId).ValueGeneratedNever();
+            entity.Property(e => e.ChequeWithdrawStatus).HasMaxLength(50);
             entity.Property(e => e.Description).HasColumnType("ntext");
         });
 
