@@ -1,4 +1,11 @@
-﻿using Microsoft.AspNetCore.Authorization;
+﻿
+
+
+
+
+
+
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using NexgenCosysReport.Dtos.ReportDtos;
 using NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport;
@@ -11,8 +18,8 @@ using System.Security.Claims;
 
 namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
 {
-    [Route("api/[controller]")]
     [ApiController]
+    [Route("api/[controller]")]
     [Authorize]
     public class MemberAccountDetailController : ControllerBase
     {
@@ -26,7 +33,7 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
         private readonly IReportFileResponse _reportFileResponse;
 
         private static readonly PageSizeSetting NPageSetting =
-            PageSizeSetting.Custom(420, 297, PageUnit.mm, landscape: true);
+            PageSizeSetting.Custom(500, 297, PageUnit.mm, landscape: true);
         private static readonly PageSizeSetting VPageSetting =
             PageSizeSetting.Custom(300, 297, PageUnit.mm, landscape: true);
 
@@ -66,15 +73,15 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
             {
                 var userIdClaim = User.FindFirst("UserId")?.Value ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
                 if (string.IsNullOrEmpty(userIdClaim) || !long.TryParse(userIdClaim, out _))
-                    return NotFound(new { success = false, StatusCode = 401, message = "Unauthorized" });
+                    return Unauthorized(new { success = false, StatusCode = 401, message = "Unauthorized" });
 
-                if (request == null)
+                if (request == null || !ModelState.IsValid)
                     return BadRequest(new { success = false, StatusCode = 400, message = "Invalid request" });
 
-                if (string.IsNullOrEmpty(request.TillDate) || request.TillDate == "-1")
+                if (string.IsNullOrWhiteSpace(request.TillDate) || request.TillDate == "-1")
                     return BadRequest(new { success = false, StatusCode = 400, message = "Till Date is required" });
 
-                if ((string.IsNullOrEmpty(request.BranchIds) || request.BranchIds == "-1") && !request.SameCompanyName)
+                if ((string.IsNullOrWhiteSpace(request.BranchIds) || request.BranchIds == "-1") && !request.SameCompanyName)
                     return BadRequest(new { success = false, StatusCode = 400, message = "Please select Branch Office" });
 
                 if (request.SelectedColumns == null || !request.SelectedColumns.Any())
@@ -105,7 +112,7 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
 
                 var data = await dataTask;
                 if (data == null)
-                    return NotFound(new { success = false, StatusCode = 400, message = "No data found" });
+                    return NotFound(new { success = false, StatusCode = 404, message = "No data found" });
 
                 // sorts a COPY: the cached list is shared between requests
                 var rows = ReportSorter.Sort(data.Rows, request.OrderBy);
@@ -114,9 +121,6 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                 {
                     { "Rows", rows },
                     { "TotalRecords", rows.Count },
-                    { "TotalDeposit", data.TotalDeposit },
-                    { "TotalWithdraw", data.TotalWithdraw },
-                    { "TotalBalance", data.TotalBalance },
                     { "HeaderDataSet", await headerTask },
                     { "TillDate", request.TillDate },
                     { "BranchName", request.SameCompanyName ? "Same Company" : (request.BranchName ?? "") },
@@ -126,6 +130,7 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                     { "EnableCollectionCenterGroup", request.EnableCollectionCenterGroup },
                     { "EnableMemberGroupGroup", request.EnableMemberGroupGroup },
                     { "SelectedColumns", request.SelectedColumns },
+                    { "OrderBy", request.OrderBy ?? "" },
                     { "VisualReport", request.VisualReport },
                     { "Format", upperFormat },
                     { "PageSetting", page }
@@ -144,6 +149,10 @@ namespace NexgenCosysReport.Controllers.MemberAccount.SavingAccWiseReport
                     html, reportKey, upperFormat, ReportName, pdfView: request.VisualReport,
                     totalRecords: rows.Count,
                     _jsReportService, _reportFileResponse, _logger, page, ct);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { success = false, StatusCode = 400, message = ex.Message });
             }
             catch (Exception ex)
             {

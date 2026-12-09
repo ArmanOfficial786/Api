@@ -8,132 +8,164 @@
 
     string Text(string key, string fallback = "") => Model.TryGetValue(key, out var sv) && sv != null ? sv.ToString() ?? fallback : fallback;
     bool Flag(string key, bool fallback) => Model.TryGetValue(key, out var fv) && fv is bool b ? b : fallback;
-    decimal TotalOr(string key, decimal fallback)
-    {
-        if (Model.TryGetValue(key, out var tv) && tv != null)
-        {
-            var dv = Convert.ToDecimal(tv);
-            if (dv != 0) return dv;
-        }
-        return fallback;
-    }
     string NullDisplay(object? value) => value == null || string.IsNullOrWhiteSpace(value.ToString()) ? "" : value.ToString()!;
     string FormatAmount(decimal? amt) => (amt ?? 0m).ToString("N2");
+    string GroupName(string? value) => string.IsNullOrWhiteSpace(value) ? "Unknown" : value;
 
     var rows = (Model["Rows"] as List<MemberAccountDetailRowDto>) ?? new List<MemberAccountDetailRowDto>();
     var selectedColumns = (Model["SelectedColumns"] as IEnumerable<string>)?.ToList() ?? new List<string>();
 
     var tillDate = Text("TillDate");
     var branchName = Text("BranchName");
-    var status = Text("Status");
-    var orderBy = Text("OrderBy", "Member Name");
     var generatedOn = DateTime.Now.ToString("yyyy/MM/dd");
 
     var enableCollectionCenterGroup = Flag("EnableCollectionCenterGroup", false);
     var enableMemberGroupGroup = Flag("EnableMemberGroupGroup", false);
-    var enableSavingTypeGroup = Model.ContainsKey("EnableSavingTypeGroup")
-        ? Flag("EnableSavingTypeGroup", true)
-        : (!enableCollectionCenterGroup && !enableMemberGroupGroup);
+    var groupBySavingType = !enableCollectionCenterGroup && !enableMemberGroupGroup;
 
-    var totalRecords = (int)TotalOr("TotalRecords", rows.Count);
-    var totalDeposit = TotalOr("TotalDeposit", rows.Sum(r => r.Deposit ?? 0m));
-    var totalWithdraw = TotalOr("TotalWithdraw", rows.Sum(r => r.Withdraw ?? 0m));
-    var totalBalance = TotalOr("TotalBalance", rows.Sum(r => r.Balance ?? 0m));
-
-    var allColumns = new List<(string Key, string Header, double Width, Func<MemberAccountDetailRowDto, string> Render)>
+    // the webform's field list used other values for some fields: both spellings are accepted
+    var aliases = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
-        ("MemberId",                     "Member ID",             3.2, r => NullDisplay(r.MemberId)),
-        ("Name",                         "Member Name",           5.3, r => NullDisplay(r.MemberName)),
-        ("SavingAccountType",            "Saving Account",        4.3, r => NullDisplay(r.SavingAccountType)),
-        ("AccountNo",                    "Account No.",           4.0, r => NullDisplay(r.AccountNo)),
-        ("ContactNo",                    "Contact No",            3.8, r => NullDisplay(r.ContactNo)),
-        ("BirthOnBS",                    "Birth On BS",           3.2, r => NullDisplay(r.BirthOnBS)),
-        ("CitizenshipNo",                "Citizenship No",        3.8, r => NullDisplay(r.CitizenshipNo)),
-        ("Father",                       "Father Name",           3.8, r => NullDisplay(r.FatherName)),
-        ("Mother",                       "Mother Name",           3.8, r => NullDisplay(r.MotherName)),
-        ("Spouse",                       "Spouse Name",           3.8, r => NullDisplay(r.SpouseName)),
-        ("TemporaryAddress",             "Temporary Address",     5.0, r => NullDisplay(r.TemporaryAddress)),
-        ("PermanentAddess",              "Permanent Address",     5.0, r => NullDisplay(r.PermanentAddress)),
-        ("RegisteredOn",                 "Registration On",       3.1, r => NullDisplay(r.RegisteredOn)),
-        ("AccountOpenOn",                "Acc. Open on",          3.2, r => NullDisplay(r.AccountOpenOn)),
-        ("MatureDate",                   "Mature Date",           3.2, r => NullDisplay(r.MatureDate)),
-        ("InterestTransferType",         "Int. transfer type",    3.8, r => NullDisplay(r.InterestTransferType)),
-        ("InterestRate",                 "Int. rate",             2.7, r => FormatAmount(r.InterestRate)),
-        ("TaxRate",                      "Tax Rate",              2.7, r => FormatAmount(r.TaxRate)),
-        ("InterestTransferAccount",      "Int. transfer Account", 3.8, r => NullDisplay(r.InterestTransferAccount)),
-        ("GuaranteeAmount",              "Guarantee Amt.",        3.4, r => FormatAmount(r.GuaranteeAmount)),
-        ("TermDepositInstallmentAmount", "Installment Amt.",      3.4, r => FormatAmount(r.InstallmentAmount)),
-        ("DueCount",                     "Due Count",             2.5, r => NullDisplay(r.DueCount)),
-        ("InstallmentType",              "Installment Type",      3.4, r => NullDisplay(r.InstallmentType)),
-        ("FreezeAmount",                 "Freeze Amt.",           3.4, r => FormatAmount(r.FreezeAmount)),
-        ("Deposit",                      "Deposit",               3.8, r => FormatAmount(r.Deposit)),
-        ("Withdraw",                     "Withdraw",              3.8, r => FormatAmount(r.Withdraw)),
-        ("Balance",                      "Balance",               3.8, r => FormatAmount(r.Balance))
+        ["MemberName"] = new[] { "Name" },
+        ["PermanentAddress"] = new[] { "PermanentAddess" },     // (sic) the webform's value has this typo
+        ["FatherName"] = new[] { "Father" },
+        ["MotherName"] = new[] { "Mother" },
+        ["SpouseName"] = new[] { "Spouse" },
+        ["InstallmentAmount"] = new[] { "TermDepositInstallmentAmount" }
+    };
+    bool IsSelected(string key) =>
+        selectedColumns.Contains(key, StringComparer.OrdinalIgnoreCase)
+        || (aliases.TryGetValue(key, out var names) && names.Any(n => selectedColumns.Contains(n, StringComparer.OrdinalIgnoreCase)));
+
+    // (key, title, width, alignment, how to print a row); amounts and rates are right-aligned
+    var allColumns = new List<(string Key, string Header, double Width, Align Alignment, Func<MemberAccountDetailRowDto, string> Render)>
+    {
+        ("MemberId",                "Member Id",             3.2, Align.Left,  r => NullDisplay(r.MemberId)),
+        ("MemberName",              "Member Name",           5.3, Align.Left,  r => NullDisplay(r.MemberName)),
+        ("SavingAccountType",       "Saving Account",        4.3, Align.Left,  r => NullDisplay(r.SavingAccountType)),
+        ("AccountNo",               "Account No.",           4.0, Align.Left,  r => NullDisplay(r.AccountNo)),
+        ("ContactNo",               "Contact No",            3.8, Align.Left,  r => NullDisplay(r.ContactNo)),
+        ("BirthOnBS",               "Birth On BS",           3.2, Align.Left,  r => NullDisplay(r.BirthOnBS)),
+        ("CitizenshipNo",           "Citizenship No",        3.8, Align.Left,  r => NullDisplay(r.CitizenshipNo)),
+        ("FatherName",              "Father Name",           3.8, Align.Left,  r => NullDisplay(r.FatherName)),
+        ("MotherName",              "Mother Name",           3.8, Align.Left,  r => NullDisplay(r.MotherName)),
+        ("SpouseName",              "Spouse Name",           3.8, Align.Left,  r => NullDisplay(r.SpouseName)),
+        ("TemporaryAddress",        "Temporary Address",     5.0, Align.Left,  r => NullDisplay(r.TemporaryAddress)),
+        ("PermanentAddress",        "Permanent Address",     5.0, Align.Left,  r => NullDisplay(r.PermanentAddress)),
+        ("RegisteredOn",            "Registration On",       3.1, Align.Left,  r => NullDisplay(r.RegisteredOn)),
+        ("AccountOpenOn",           "Acc. Open on",          3.2, Align.Left,  r => NullDisplay(r.AccountOpenOn)),
+        ("MatureDate",              "Mature Date",           3.2, Align.Left,  r => NullDisplay(r.MatureDate)),
+        ("InterestTransferType",    "Int. transfer type",    3.8, Align.Left,  r => NullDisplay(r.InterestTransferType)),
+        ("InterestRate",            "Int. rate",             2.7, Align.Right, r => FormatAmount(r.InterestRate)),
+        ("TaxRate",                 "Tax Rate",              2.7, Align.Right, r => FormatAmount(r.TaxRate)),
+        ("InterestTransferAccount", "Int. transfer Account", 3.8, Align.Left,  r => NullDisplay(r.InterestTransferAccount)),
+        ("GuaranteeAmount",         "Guarantee Amt.",        3.4, Align.Right, r => FormatAmount(r.GuaranteeAmount)),
+        ("InstallmentAmount",       "Installment Amt.",      3.4, Align.Right, r => FormatAmount(r.InstallmentAmount)),
+        ("DueCount",                "Due Count",             2.5, Align.Left,  r => NullDisplay(r.DueCount)),
+        ("InstallmentType",         "Installment Type",      3.4, Align.Left,  r => NullDisplay(r.InstallmentType)),
+        ("FreezeAmount",            "Freeze Amt.",           3.4, Align.Right, r => FormatAmount(r.FreezeAmount)),
+        ("Deposit",                 "Deposit",               3.8, Align.Right, r => FormatAmount(r.Deposit)),
+        ("Withdraw",                "Withdraw",              3.8, Align.Right, r => FormatAmount(r.Withdraw)),
+        ("Balance",                 "Balance",               3.8, Align.Right, r => FormatAmount(r.Balance))
     };
 
     var columns = selectedColumns.Count == 0
         ? allColumns
-        : allColumns.Where(c => selectedColumns.Contains(c.Key, StringComparer.OrdinalIgnoreCase)).ToList();
+        : allColumns.Where(c => IsSelected(c.Key)).ToList();
 
-    var totalCols = columns.Count + 1;
+    var totalCols = columns.Count + 1;   // +1 for SNo
 
+    // ── columns ──
     var table = new ReportTable(Model, title: "Member Account Detail Report", sheetName: "MemberAccountDetailReport")
-        .Column("S.N.", 1.0, Align.Center);
-    foreach (var col in columns) table.Column(col.Header, col.Width);
+        .Column("SNo", 1.5, Align.Left);
+    foreach (var col in columns) table.Column(col.Header, col.Width, col.Alignment);
 
-    table.NoColumnHeader()
-        .Style(new ReportStyle
-        {
-            ZebraStripes = false,
-            HeaderBackground = "#f2f2f2",
-            GroupBackground = "#fff",
-            TotalBackground = "#f9f9f9"
-        })
+    table.Style(new ReportStyle
+    {
+        ZebraStripes = false,
+        HeaderBackground = "#fff",
+        GroupBackground = "#fff"
+    })
         .Sizing(rowMm: 5.5, headerMm: 8, firstPageExtraMm: 60)
         .Css(
-            "table.sheet-table tr.r-header th, table.sheet-table tr.r-data td, table.sheet-table tr.r-group td, " +
-            "table.sheet-table tr.r-total td " +
-            "{ font-size: " + fontSize + "; line-height: 1.3; padding: 3px 4px; }\n" +
-            "table.sheet-table tr.r-header th { border-top: 1.5px solid #000; border-bottom: 1px solid #000; font-size: 6.8pt; white-space: nowrap; }\n" +
-            "table.sheet-table tr.r-group td { border-top: 1.5px solid #000; border-bottom: 1px solid #000; padding: 5px 4px; }\n" +
-            "table.sheet-table tr.r-data td { border-bottom: 1px solid #e0e0e0; }\n" +
-            "table.sheet-table tr.r-total td { border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; text-align: left !important; }");
+            "body { font-family: \"Times New Roman\", Times, serif; }\n" +
+            "table.sheet-table tr.r-header th, table.sheet-table tr.r-data td, table.sheet-table tr.r-group td " +
+            "{ font-size: " + fontSize + "; line-height: 1.25; padding: 2px 4px; vertical-align: top; }\n" +
+            // column titles: bold, one heavy line under them, none above
+            "table.sheet-table tr.r-header th { border-top: 0; border-bottom: 1.5px solid #000; background: #fff; white-space: nowrap; }\n" +
+            // group line: bold and bigger, heavy line above it, no background
+            "table.sheet-table tr.r-group td { font-size: 9pt; font-weight: bold; border-top: 1.5px solid #000; border-bottom: 0; background: #fff; padding: 5px 4px; }\n" +
+            // detail lines: thin dark line under each row
+            "table.sheet-table tr.r-data td { border-bottom: 1px solid #000; background: #fff; }\n" +
+            // grand total line: same look as a group line (it is a data row, so it needs !important)
+            "table.sheet-table td.gt { font-size: 9pt !important; font-weight: bold !important; border-top: 1.5px solid #000 !important; border-bottom: 0 !important; padding: 5px 4px !important; }\n" +
+            // group and total lines never wrap their text
+            "table.sheet-table td.nw, table.sheet-table td.nw .c { white-space: nowrap; }");
 
-    ReportCell[] GroupHeaderCells(string groupLabel, string? groupValue, List<MemberAccountDetailRowDto> groupRows)
+    // ── title block (MetaPair: one item on the left, one on the right) ──
+    table.MetaPair("Branch Name :", branchName, "", "");
+    table.MetaPair("\u00A0", "", "", "");    // blank line between the branch and the dates, as in the webform
+    table.MetaPair("Report Generated On:", generatedOn, "Till Date :", tillDate);
+
+    // ── summary line, used for every group line and for the grand total line ──
+    // [first text] [second text] [Deposit:] [amount] [Withdraw:] [amount] [Balance:] [amount]
+    // a wide table gives each amount 2 columns (14 in all), a narrower one 1 column (11), and a very narrow one a single line of text
+    ReportCell[] SummaryCells(string first, string second, decimal deposit, decimal withdraw, decimal balance, string css)
     {
-        var value = string.IsNullOrWhiteSpace(groupValue) ? "Unknown" : groupValue;
-        var texts = new[]
+        var dep = FormatAmount(deposit);
+        var wit = FormatAmount(withdraw);
+        var bal = FormatAmount(balance);
+
+        if (totalCols < 8)
+            return new[] { new ReportCell($"{first}   {second}   Deposit: {dep}   Withdraw: {wit}   Balance: {bal}", Align.Left, totalCols, css) };
+
+        var spans = totalCols >= 14
+            ? new[] { 3, 2, 1, 2, 1, 2, 1, 2 }
+            : new[] { 3, 2, 1, 1, 1, 1, 1, 1 };
+
+        // fewer columns than the layout needs: the two text pieces give up some columns
+        var cut = spans.Sum() - totalCols;
+        for (var i = 0; i < 2 && cut > 0; i++)
         {
-            $"No.of Saving Acc.: {groupRows.Count}",
-            $"{groupLabel} : {value}",
-            $"Deposit: {FormatAmount(groupRows.Sum(r => r.Deposit ?? 0m))}",
-            $"Withdraw: {FormatAmount(groupRows.Sum(r => r.Withdraw ?? 0m))}",
-            $"Balance: {FormatAmount(groupRows.Sum(r => r.Balance ?? 0m))}"
+            var take = Math.Min(cut, spans[i] - 1);
+            spans[i] -= take;
+            cut -= take;
+        }
+
+        var cells = new List<ReportCell>
+        {
+            new ReportCell(first,       Align.Left,  spans[0], css),
+            new ReportCell(second,      Align.Left,  spans[1], css),
+            new ReportCell("Deposit:",  Align.Left,  spans[2], css),
+            new ReportCell(dep,         Align.Right, spans[3], css),
+            new ReportCell("Withdraw:", Align.Left,  spans[4], css),
+            new ReportCell(wit,         Align.Right, spans[5], css),
+            new ReportCell("Balance:",  Align.Left,  spans[6], css),
+            new ReportCell(bal,         Align.Right, spans[7], css)
         };
 
-        if (totalCols < 5)
-            return new[] { ReportCell.Left(string.Join("  |  ", texts), totalCols) };
-
-        var spans = new int[5];
-        if (totalCols >= 11)
-        {
-            spans = new[] { 3, 2, 2, 2, 2 };
-        }
-        else
-        {
-            for (var i = 0; i < 5; i++) spans[i] = totalCols / 5 + (i < totalCols % 5 ? 1 : 0);
-        }
-
-        var cells = new List<ReportCell>();
-        for (var i = 0; i < 5; i++)
-            cells.Add(i < 2 ? ReportCell.Left(texts[i], spans[i]) : ReportCell.Right(texts[i], spans[i]));
-        if (totalCols > 11) cells.Add(ReportCell.Left("", totalCols - 11));
+        var left = totalCols - spans.Sum();
+        if (left > 0) cells.Add(new ReportCell("", Align.Left, left, css));
         return cells.ToArray();
     }
 
-    var sn = 0;
+    // group line: No.of Saving Acc.: N | Saving Type : X | Deposit | Withdraw | Balance
+    ReportCell[] GroupHeaderCells(string groupLabel, string groupValue, List<MemberAccountDetailRowDto> groupRows)
+    {
+        var value = string.IsNullOrWhiteSpace(groupValue) ? "Unknown" : groupValue;
+        return SummaryCells(
+            $"No.of Saving Acc.: {groupRows.Count}",
+            $"{groupLabel} : {value}",
+            groupRows.Sum(r => r.Deposit ?? 0m),
+            groupRows.Sum(r => r.Withdraw ?? 0m),
+            groupRows.Sum(r => r.Balance ?? 0m),
+            "nw");
+    }
+
+    // ── detail rows ──
     void AddRows(IEnumerable<MemberAccountDetailRowDto> items)
     {
+        var sn = 0;   // the serial number restarts in every group
         foreach (var row in items)
         {
             var values = new List<string> { (++sn).ToString() };
@@ -142,62 +174,63 @@
         }
     }
 
-    table.MetaRow(Fmt.Join(Fmt.Join(Fmt.Labeled("Branch Name :", branchName), Fmt.Labeled("Till Date :", tillDate)), Fmt.Labeled("Status :", status)));
-    table.MetaRow(Fmt.Join(
-        Fmt.Join(Fmt.Labeled("Report Generated On :", generatedOn), Fmt.Labeled("Order By :", orderBy)),
-        Fmt.Labeled("Group By :", enableCollectionCenterGroup || enableMemberGroupGroup || enableSavingTypeGroup ? "Yes" : "No")));
-
-    table.Header();
-
-    if (enableCollectionCenterGroup)
+    // ── groups: sorted ascending like the webform's report groups; rows keep the order they arrive in ──
+    if (groupBySavingType)
     {
-        foreach (var centerGrp in rows.GroupBy(r => r.CollectionCenter ?? "Unknown"))
-        {
-            if (enableMemberGroupGroup)
-            {
-                foreach (var grp in centerGrp.GroupBy(r => r.MemberGroup ?? "Unknown"))
-                {
-                    table.GroupBy(GroupHeaderCells("Group", centerGrp.Key + " - " + grp.Key, grp.ToList()));
-                    AddRows(grp);
-                }
-            }
-            else
-            {
-                table.GroupBy(GroupHeaderCells("Collection Center", centerGrp.Key, centerGrp.ToList()));
-                AddRows(centerGrp);
-            }
-        }
-    }
-    else if (enableMemberGroupGroup)
-    {
-        foreach (var grp in rows.GroupBy(r => r.MemberGroup ?? "Unknown"))
-        {
-            table.GroupBy(GroupHeaderCells("Member Group", grp.Key, grp.ToList()));
-            AddRows(grp);
-        }
-    }
-    else if (enableSavingTypeGroup)
-    {
-        foreach (var grp in rows.GroupBy(r => r.SavingAccountType ?? "Unknown"))
+        foreach (var grp in rows
+            .GroupBy(r => GroupName(r.SavingAccountType))
+            .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
         {
             table.GroupBy(GroupHeaderCells("Saving Type", grp.Key, grp.ToList()));
             AddRows(grp);
         }
     }
+    else if (enableCollectionCenterGroup && enableMemberGroupGroup)
+    {
+        foreach (var center in rows
+            .GroupBy(r => GroupName(r.CollectionCenter))
+            .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            foreach (var grp in center
+                .GroupBy(r => GroupName(r.MemberGroup))
+                .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                table.GroupBy(GroupHeaderCells("Group", center.Key + " - " + grp.Key, grp.ToList()));
+                AddRows(grp);
+            }
+        }
+    }
+    else if (enableCollectionCenterGroup)
+    {
+        foreach (var grp in rows
+            .GroupBy(r => GroupName(r.CollectionCenter))
+            .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            table.GroupBy(GroupHeaderCells("Collection Center", grp.Key, grp.ToList()));
+            AddRows(grp);
+        }
+    }
     else
     {
-        AddRows(rows);
+        foreach (var grp in rows
+            .GroupBy(r => GroupName(r.MemberGroup))
+            .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            table.GroupBy(GroupHeaderCells("Member Group", grp.Key, grp.ToList()));
+            AddRows(grp);
+        }
     }
 
+    // ── grand total line: Total Records: N | Grand Total: | Deposit | Withdraw | Balance ──
     if (rows.Count > 0)
     {
-        table.Total($"Total Records : {totalRecords}", totalCols);
-        if (columns.Any(c => c.Key == "Deposit"))
-            table.Total($"Total Deposit : {FormatAmount(totalDeposit)}", totalCols);
-        if (columns.Any(c => c.Key == "Withdraw"))
-            table.Total($"Total Withdraw : {FormatAmount(totalWithdraw)}", totalCols);
-        if (columns.Any(c => c.Key == "Balance"))
-            table.Total($"Total Balance : {FormatAmount(totalBalance)}", totalCols);
+        table.Data(SummaryCells(
+            $"Total Records: {rows.Count}",
+            "Grand Total:",
+            rows.Sum(r => r.Deposit ?? 0m),
+            rows.Sum(r => r.Withdraw ?? 0m),
+            rows.Sum(r => r.Balance ?? 0m),
+            "gt nw"));
     }
 }
 @await Html.PartialAsync("_SheetReport", table.Build())

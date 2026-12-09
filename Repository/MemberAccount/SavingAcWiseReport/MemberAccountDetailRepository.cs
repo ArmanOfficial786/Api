@@ -1,284 +1,12 @@
-//// Repository/AccountOperation/MemberAccountDetailRepository.cs
-//using Dapper;
-using NexgenCosysReport.DbContext;
-//using Microsoft.Data.SqlClient;
-//using Microsoft.EntityFrameworkCore;
-//using NexgenCosysReport.Dtos.RequestDtos.MemberAccount;
-//using NexgenCosysReport.Inteface.ServiceInterface.Common;
-//using NexgenCosysReport.Inteface.ServiceInterface.MemberAccount;
-//using System.Data;
-
-//namespace NexgenCosysReport.Repository.MemberAccount
-//{
-//    public class MemberAccountDetailRepository : IMemberAccountDetail
-//    {
-//        private readonly AppDbContext _context;
-//        private readonly IDateConverterService _dateConverter;
-//        private readonly ILogger<MemberAccountDetailRepository> _logger;
-
-//        public MemberAccountDetailRepository(
-//            AppDbContext context,
-//            IDateConverterService dateConverter,
-//            ILogger<MemberAccountDetailRepository> logger)
-//        {
-//            _context = context;
-//            _dateConverter = dateConverter;
-//            _logger = logger;
-//        }
-
-//        public async Task<MemberAccountDetailData> GetMemberAccountDetailReport(MemberAccountDetailRequest request)
-//        {
-//            var connectionString = _context.Database.GetConnectionString();
-//            using var connection = new SqlConnection(connectionString);
-//            await connection.OpenAsync();
-
-//            // --- Convert Nepali date to English ---
-//            string tillDateStr = string.Empty;
-//            if (!string.IsNullOrEmpty(request.TillDate) && request.TillDate != "-1")
-//            {
-//                try
-//                {
-//                    var tillDateAd = await _dateConverter.NepaliToEnglishAsync(request.TillDate);
-//                    tillDateStr = tillDateAd.ToString("MM/dd/yyyy");
-//                }
-//                catch (Exception ex)
-//                {
-//                    _logger.LogError(ex, "Date conversion failed for TillDate: {TillDate}", request.TillDate);
-//                    tillDateStr = DateTime.Now.ToString("MM/dd/yyyy");
-//                }
-//            }
-//            else
-//            {
-//                tillDateStr = DateTime.Now.ToString("MM/dd/yyyy");
-//            }
-
-//            // --- Build filters ---
-//            string memberFilter = string.Empty;
-//            if (request.MemberRegistrationId != -1)
-//            {
-//                memberFilter = $" And m.MemMemberRegistrationId = {request.MemberRegistrationId}";
-//            }
-
-//            // --- Deposit Type filter ---
-//            string depositTypeFilter = string.Empty;
-//            if (!string.IsNullOrEmpty(request.DepositTypeId) && request.DepositTypeId != "-1")
-//            {
-//                depositTypeFilter = $" And a.SycDepositTypeId = {request.DepositTypeId}";
-//            }
-
-//            // --- Collector filter ---
-//            string collectorFilter = string.Empty;
-//            if (!string.IsNullOrEmpty(request.CollectorId) && request.CollectorId != "-1")
-//            {
-//                collectorFilter = $" And a.HurCollectorId = {request.CollectorId}";
-//            }
-
-//            // --- Branch filter ---
-//            string branchFilter = string.Empty;
-//            if (!request.SameCompanyName && !string.IsNullOrEmpty(request.BranchIds) && request.BranchIds != "-1")
-//            {
-//                branchFilter = $" And a.UsmOfficeId in ({request.BranchIds})";
-//            }
-
-//            // --- Member Group filter ---
-//            string memberGroupFilter = string.Empty;
-//            if (!string.IsNullOrEmpty(request.MemberGroupId) && request.MemberGroupId != "-1")
-//            {
-//                memberGroupFilter = $" And m.SycMemberGroupId = {request.MemberGroupId}";
-//            }
-
-//            // --- Collection Center filter ---
-//            string collectionCenterFilter = string.Empty;
-//            if (!string.IsNullOrEmpty(request.CollectionCenterId) && request.CollectionCenterId != "-1")
-//            {
-//                collectionCenterFilter = $" And mg.SycCollectionCenterId = {request.CollectionCenterId}";
-//            }
-
-//            // --- Date filter ---
-//            string dateFilter = $" And t.TransactionOn <= '{tillDateStr}' ";
-
-//            // --- Status filter ---
-//            string statusFilter = string.Empty;
-//            if (request.Status == 1) // Opened
-//            {
-//                statusFilter = "WHERE MamAccountStatusId IN (1,4,5) ";
-//            }
-//            else if (request.Status == 2) // Closed
-//            {
-//                statusFilter = "WHERE MamAccountStatusId IN (2) ";
-//            }
-//            else if (request.Status == 3) // With Balance
-//            {
-//                statusFilter = "WHERE Balance > 0 ";
-//            }
-//            else if (request.Status == 4) // Suspended
-//            {
-//                statusFilter = "WHERE MamAccountStatusId IN (4) ";
-//            }
-//            else if (request.Status == 5) // Disable
-//            {
-//                statusFilter = "WHERE MamAccountStatusId IN (5) ";
-//            }
-//            else
-//            {
-//                statusFilter = "WHERE MamAccountStatusId IN (1,2,4,5) ";
-//            }
-
-//            // --- Order By ---
-//            string orderByClause = MapOrderBy(request.OrderBy);
-
-//            // --- Build full filter ---
-//            string sqlFilterExpa = branchFilter + depositTypeFilter + memberFilter + collectorFilter + memberGroupFilter + collectionCenterFilter;
-//            string sqlFilterExpt = branchFilter + depositTypeFilter + memberFilter + collectorFilter + memberGroupFilter + collectionCenterFilter + dateFilter;
-//            string sqlFilterExpOrderBy = statusFilter + orderByClause;
-
-//            _logger.LogInformation(
-//                "MemberAccountDetail SP params -> SqlFilterExpa: {SqlFilterExpa}, SqlFilterExpt: {SqlFilterExpt}, SqlFilterExpOrderBy: {SqlFilterExpOrderBy}",
-//                sqlFilterExpa, sqlFilterExpt, sqlFilterExpOrderBy);
-
-//            var parameters = new DynamicParameters();
-//            parameters.Add("@SqlFilterExpa", sqlFilterExpa);
-//            parameters.Add("@SqlFilterExpt", sqlFilterExpt);
-//            parameters.Add("@SqlFilterExpOrderBy", sqlFilterExpOrderBy);
-
-//            try
-//            {
-//                var rawRows = await connection.QueryAsync(
-//                    "sp_5_43_GetMemberAccountDetails",
-//                    parameters,
-//                    commandType: CommandType.StoredProcedure
-//                );
-
-//                var list = new List<MemberAccountDetailRowDto>();
-//                foreach (var r in rawRows)
-//                {
-//                    var dict = (IDictionary<string, object>)r;
-//                    var row = new MemberAccountDetailRowDto
-//                    {
-//                        MemberId = GetString(dict, "MemberId"),
-//                        MemberName = GetString(dict, "Name"),
-//                        PermanentAddress = GetString(dict, "PermanentAddress"),
-//                        TemporaryAddress = GetString(dict, "TemporaryAddress"),
-//                        ContactNo = GetString(dict, "ContactNo"),
-//                        BirthOnBS = GetString(dict, "BirthOnBS"),
-//                        CitizenshipNo = GetString(dict, "CitizenshipNo"),
-//                        FatherName = GetString(dict, "FatherName"),
-//                        MotherName = GetString(dict, "MotherName"),
-//                        SpouseName = GetString(dict, "SpouseName"),
-//                        RegisteredOn = GetString(dict, "RegisteredOn"),
-//                        SavingAccountType = GetString(dict, "DepositTypeName"),
-//                        AccountNo = GetString(dict, "AccountNo"),
-//                        AccountOpenOn = GetString(dict, "AccountOpenOnBs"),
-//                        MatureDate = GetString(dict, "MaturityOnBs"),
-//                        InterestTransferType = GetString(dict, "InterestTransferType"),
-//                        InterestRate = GetDecimal(dict, "InterestRate"),
-//                        TaxRate = GetDecimal(dict, "TaxRate"),
-//                        InterestTransferAccount = GetString(dict, "InterestTransferAccount"),
-//                        FreezeAmount = GetDecimal(dict, "FreezeAmount"),
-//                        GuaranteeAmount = GetDecimal(dict, "GuaranteeAmount"),
-//                        InstallmentAmount = GetDecimal(dict, "InstallmentAmount"),
-//                        InstallmentType = GetString(dict, "InstallmentType"),
-//                        DueCount = GetInt(dict, "DueCount"),
-//                        Deposit = GetDecimal(dict, "Deposit"),
-//                        Withdraw = GetDecimal(dict, "Withdraw"),
-//                        Balance = GetDecimal(dict, "Balance"),
-//                        CollectionCenter = GetString(dict, "CollectionCenter"),
-//                        MemberGroup = GetString(dict, "MemberGroup"),
-//                        CollectorName = GetString(dict, "CollectorName"),
-//                        StatusId = GetInt(dict, "MamAccountStatusId"),
-//                        StatusName = GetString(dict, "StatusName")
-//                    };
-//                    list.Add(row);
-//                }
-
-//                _logger.LogInformation("MemberAccountDetail returned {Count} rows", list.Count);
-
-//                return new MemberAccountDetailData
-//                {
-//                    Rows = list,
-//                    TotalRecords = list.Count,
-//                    TotalDeposit = list.Sum(x => x.Deposit ?? 0m),
-//                    TotalWithdraw = list.Sum(x => x.Withdraw ?? 0m),
-//                    TotalBalance = list.Sum(x => x.Balance ?? 0m)
-//                };
-//            }
-//            catch (SqlException ex)
-//            {
-//                _logger.LogError(ex, "SQL Error in MemberAccountDetail. Parameters: {@Parameters}", parameters);
-//                throw new Exception($"Database error: {ex.Message}", ex);
-//            }
-//        }
-
-//        private string MapOrderBy(string orderBy)
-//        {
-//            return orderBy switch
-//            {
-//                "Member Name" => "ORDER BY Name",
-//                "Member Id" => "ORDER BY substring(MemberId, 1,(len(MemberId)-charindex('-', MemberId))-1), MemberId",
-//                "Account No" => "ORDER BY substring(AccountNo, 1,(len(AccountNo)-charindex('-', AccountNo))-1), AccountNo",
-//                "Interest Rate" => "ORDER BY InterestRate DESC",
-//                "Deposit" => "ORDER BY Deposit DESC",
-//                "Withdrawl" => "ORDER BY Withdraw DESC",
-//                "Balance" => "ORDER BY Balance DESC",
-//                _ => "ORDER BY Name"
-//            };
-//        }
-
-//        private static string? GetString(IDictionary<string, object> dict, string key)
-//        {
-//            if (dict.TryGetValue(key, out var val) && val != DBNull.Value)
-//            {
-//                return val?.ToString();
-//            }
-//            return null;
-//        }
-
-//        private static decimal? GetDecimal(IDictionary<string, object> dict, string key)
-//        {
-//            if (dict.TryGetValue(key, out var val) && val != DBNull.Value)
-//            {
-//                try
-//                {
-//                    return Convert.ToDecimal(val);
-//                }
-//                catch
-//                {
-//                    return null;
-//                }
-//            }
-//            return null;
-//        }
-
-//        private static int? GetInt(IDictionary<string, object> dict, string key)
-//        {
-//            if (dict.TryGetValue(key, out var val) && val != DBNull.Value)
-//            {
-//                try
-//                {
-//                    return Convert.ToInt32(val);
-//                }
-//                catch
-//                {
-//                    return null;
-//                }
-//            }
-//            return null;
-//        }
-//    }
-//}
-
-
-
-
-
-// Repository/AccountOperation/MemberAccountDetailRepository.cs
 using Dapper;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using NexgenCosysReport.Inteface.ServiceInterface.Common;
-using System.Data;
-using NexgenCosysReport.Inteface.ServiceInterface.MemberAccount.SavingAcWiseReport;
+using NexgenCosysReport.DbContext;
 using NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport;
+using NexgenCosysReport.Inteface.ServiceInterface.Common;
+using NexgenCosysReport.Inteface.ServiceInterface.MemberAccount.SavingAcWiseReport;
+using System.Data;
+using System.Globalization;
 
 namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
 {
@@ -288,12 +16,9 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
         private readonly IDateConverterService _dateConverter;
         private readonly ILogger<MemberAccountDetailRepository> _logger;
 
-        // sp_5_43_GetMemberAccountDetails joins Member/Account/Transaction tables with
-        // dynamically-built filter strings, so it is intentionally not sargable and can
-        // legitimately run well past ADO.NET's 30s default CommandTimeout on large branches.
-        // The legacy WebForms CDataAccessLayer had this configured higher; that setting was
-        // lost in the migration. Restore it explicitly here instead of relying on the default.
+        // the SP joins members, accounts and transactions with text filters, so it can run well past the 30 s default
         private const int ReportCommandTimeoutSeconds = 180;
+        private const string NoFilter = "-1";
 
         public MemberAccountDetailRepository(
             AppDbContext context,
@@ -309,107 +34,88 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
             MemberAccountDetailRequest request,
             CancellationToken ct = default)
         {
-            var connectionString = _context.Database.GetConnectionString();
-            using var connection = new SqlConnection(connectionString);
+            // webform rules: a till date and at least one real branch are required
+            if (string.IsNullOrWhiteSpace(request.TillDate) || request.TillDate == NoFilter)
+                throw new ArgumentException("Till Date is required");
+
+            var branchIds = RealBranchIds(request.BranchIds);
+            if (branchIds.Count == 0)
+                throw new ArgumentException("Please select Branch Name");
+
+            using var connection = new SqlConnection(_context.Database.GetConnectionString());
             await connection.OpenAsync(ct);
 
-            // --- Convert Nepali date to English ---
-            string tillDateStr;
-            if (!string.IsNullOrEmpty(request.TillDate) && request.TillDate != "-1")
+            // --- till date (same text format as the webform's AppDateFormat) ---
+            DateTime tillDateAd;
+            try
             {
-                try
-                {
-                    var tillDateAd = await _dateConverter.NepaliToEnglishAsync(request.TillDate);
-                    tillDateStr = tillDateAd.ToString("MM/dd/yyyy");
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Date conversion failed for TillDate: {TillDate}", request.TillDate);
-                    tillDateStr = DateTime.Now.ToString("MM/dd/yyyy");
-                }
+                tillDateAd = await _dateConverter.NepaliToEnglishAsync(request.TillDate);
             }
-            else
+            catch (Exception ex)
             {
-                tillDateStr = DateTime.Now.ToString("MM/dd/yyyy");
+                _logger.LogError(ex, "Date conversion failed for TillDate: {TillDate}", request.TillDate);
+                throw new ArgumentException("Invalid Till Date");
             }
+            var tillDateStr = tillDateAd.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture);
 
-            // --- Normalize "not selected" sentinels coming from the UI ---
-            // Some dropdown option lists (Collection Center, Member Group) previously
-            // fell back to a shared placeholder with id "0" before their real options
-            // loaded, so "0" can arrive here meaning the same thing as "-1": no filter.
-            // Treat both identically rather than relying on the frontend always sending
-            // the canonical "-1" sentinel.
-            var collectionCenterId = NormalizeFilterId(request.CollectionCenterId);
-            var memberGroupId = NormalizeFilterId(request.MemberGroupId);
-
-            // --- Build filters ---
-            long memberRegistrationId = request.MemberRegistrationId ?? -1;
-            string memberFilter = string.Empty;
-            if (memberRegistrationId != -1)
+            // --- member: webform looks the typed Member Id up (GetByMemMemberId, no active-only condition) ---
+            long memberRegistrationId = request.MemberRegistrationId is > 0 ? request.MemberRegistrationId.Value : -1;
+            if (memberRegistrationId == -1 && !string.IsNullOrWhiteSpace(request.MemberId))
             {
-                memberFilter = $" And m.MemMemberRegistrationId = {memberRegistrationId}";
+                var found = await connection.QueryFirstOrDefaultAsync<long?>(
+                    "SELECT MemMemberRegistrationId FROM MemMemberRegistration WHERE MemberId = @MemberId",
+                    new { MemberId = request.MemberId.Trim() });
+
+                if (!found.HasValue)
+                    throw new ArgumentException("Please Enter Correct Member ID");
+
+                memberRegistrationId = found.Value;
             }
 
-            // --- Deposit Type filter ---
-            string depositTypeFilter = string.Empty;
-            if (!string.IsNullOrEmpty(request.DepositTypeId) && request.DepositTypeId != "-1")
-            {
-                depositTypeFilter = $" And a.SycDepositTypeId = {request.DepositTypeId}";
-            }
+            // --- filters: every id is parsed to a number first (they are pasted into the SP's SQL text) ---
+            var depositTypeId = ParseId(request.DepositTypeId);
+            var collectorId = ParseId(request.CollectorId);
+            var collectionCenterId = ParseId(request.CollectionCenterId);
+            var memberGroupId = ParseId(request.MemberGroupId);
 
-            // --- Collector filter ---
-            string collectorFilter = string.Empty;
-            if (!string.IsNullOrEmpty(request.CollectorId) && request.CollectorId != "-1")
-            {
-                collectorFilter = $" And a.HurCollectorId = {request.CollectorId}";
-            }
+            // the selected branches are always applied ("Same Company Name" only changes the printed header)
+            string branchFilter = $" And a.UsmOfficeId in ({string.Join(",", branchIds)})";
 
-            // --- Branch filter ---
-            string branchFilter = string.Empty;
-            if (!request.SameCompanyName && !string.IsNullOrEmpty(request.BranchIds) && request.BranchIds != "-1")
-            {
-                branchFilter = $" And a.UsmOfficeId in ({request.BranchIds})";
-            }
+            string memberFilter = memberRegistrationId != -1
+                ? $" And m.MemMemberRegistrationId = {memberRegistrationId}" : string.Empty;
+            string depositTypeFilter = depositTypeId.HasValue
+                ? $" And a.SycDepositTypeId = {depositTypeId.Value}" : string.Empty;
+            string collectorFilter = collectorId.HasValue
+                ? $" And a.HurCollectorId = {collectorId.Value}" : string.Empty;
+            string memberGroupFilter = memberGroupId.HasValue
+                ? $" And m.SycMemberGroupId = {memberGroupId.Value}" : string.Empty;
+            string collectionCenterFilter = collectionCenterId.HasValue
+                ? $" And mg.SycCollectionCenterId = {collectionCenterId.Value}" : string.Empty;
 
-            // --- Member Group filter ---
-            string memberGroupFilter = string.Empty;
-            if (memberGroupId != null)
-            {
-                memberGroupFilter = $" And m.SycMemberGroupId = {memberGroupId}";
-            }
-
-            // --- Collection Center filter ---
-            string collectionCenterFilter = string.Empty;
-            if (collectionCenterId != null)
-            {
-                collectionCenterFilter = $" And mg.SycCollectionCenterId = {collectionCenterId}";
-            }
-
-            // --- Date filter ---
             string dateFilter = $" And t.TransactionOn <= '{tillDateStr}' ";
 
-            // --- Status filter ---
+            // --- status: exactly the webform's GetMemberAccountDetail ---
+            // 1 = Opened (1,4); 2 = Closed (2); 3 = With Balance; anything else is NOT filtered.
+            // That includes 4 = Suspended and 5 = Disable: the webform has no case for them, so they show every account.
             string statusFilter = request.Status switch
             {
-                1 => "WHERE MamAccountStatusId IN (1,4,5) ",
-                2 => "WHERE MamAccountStatusId IN (2) ",
-                3 => "WHERE Balance > 0 ",
-                4 => "WHERE MamAccountStatusId IN (4) ",
-                5 => "WHERE MamAccountStatusId IN (5) ",
-                _ => "WHERE MamAccountStatusId IN (1,2,4,5) "
+                1 => " WHERE MamAccountStatusId IN (1,4) ",
+                2 => " WHERE MamAccountStatusId IN (2) ",
+                3 => " WHERE Balance > 0 ",
+                // 4 => " WHERE MamAccountStatusId IN (4) ",   // uncomment these two lines if Suspended and Disable
+                // 5 => " WHERE MamAccountStatusId IN (5) ",   // should really filter (the webform does not)
+                _ => " "
             };
 
-            // --- Order By ---
-            // sorted in memory by ReportSorter
-            string orderByClause = string.Empty;
+            string common = branchFilter + depositTypeFilter + memberFilter + collectorFilter
+                            + memberGroupFilter + collectionCenterFilter;
 
-            // --- Build full filter ---
-            string sqlFilterExpa = branchFilter + depositTypeFilter + memberFilter + collectorFilter + memberGroupFilter + collectionCenterFilter;
-            string sqlFilterExpt = branchFilter + depositTypeFilter + memberFilter + collectorFilter + memberGroupFilter + collectionCenterFilter + dateFilter;
-            string sqlFilterExpOrderBy = statusFilter + orderByClause;
+            string sqlFilterExpa = common;                     // accounts
+            string sqlFilterExpt = common + dateFilter;        // transactions up to the till date
+            string sqlFilterExpOrderBy = statusFilter;         // the sort is done in memory by ReportSorter
 
             _logger.LogInformation(
-                "MemberAccountDetail SP params -> SqlFilterExpa: {SqlFilterExpa}, SqlFilterExpt: {SqlFilterExpt}, SqlFilterExpOrderBy: {SqlFilterExpOrderBy}",
+                "MemberAccountDetail SP -> A:[{A}] T:[{T}] O:[{O}]",
                 sqlFilterExpa, sqlFilterExpt, sqlFilterExpOrderBy);
 
             var parameters = new DynamicParameters();
@@ -417,7 +123,7 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
             parameters.Add("@SqlFilterExpt", sqlFilterExpt);
             parameters.Add("@SqlFilterExpOrderBy", sqlFilterExpOrderBy);
 
-            var commandDefinition = new CommandDefinition(
+            var command = new CommandDefinition(
                 "sp_5_43_GetMemberAccountDetails",
                 parameters,
                 commandType: CommandType.StoredProcedure,
@@ -426,48 +132,49 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
 
             try
             {
-                var rawRows = await connection.QueryAsync(commandDefinition);
+                var rawRows = await connection.QueryAsync(command);
 
                 var list = new List<MemberAccountDetailRowDto>();
                 foreach (var r in rawRows)
                 {
                     var dict = (IDictionary<string, object>)r;
-                    var row = new MemberAccountDetailRowDto
+
+                    // the first column name that exists wins (SP versions name a few columns differently)
+                    list.Add(new MemberAccountDetailRowDto
                     {
                         MemberId = GetString(dict, "MemberId"),
-                        MemberName = GetString(dict, "Name"),
-                        PermanentAddress = GetString(dict, "PermanentAddress"),
-                        TemporaryAddress = GetString(dict, "TemporaryAddress"),
+                        MemberName = GetString(dict, "Name", "MemberName"),
+                        PermanentAddress = GetString(dict, "PermaAddress", "PermanentAddress"),
+                        TemporaryAddress = GetString(dict, "TempAddress", "TemporaryAddress"),
                         ContactNo = GetString(dict, "ContactNo"),
-                        BirthOnBS = GetString(dict, "BirthOnBS"),
-                        CitizenshipNo = GetString(dict, "CitizenshipNo"),
-                        FatherName = GetString(dict, "FatherName"),
-                        MotherName = GetString(dict, "MotherName"),
-                        SpouseName = GetString(dict, "SpouseName"),
-                        RegisteredOn = GetString(dict, "RegisteredOn"),
-                        SavingAccountType = GetString(dict, "DepositTypeName"),
+                        BirthOnBS = GetString(dict, "DOB", "BirthOnBS"),
+                        CitizenshipNo = GetString(dict, "CznNo", "CitizenshipNo"),
+                        FatherName = GetString(dict, "Father", "FatherName"),
+                        MotherName = GetString(dict, "Mother", "MotherName"),
+                        SpouseName = GetString(dict, "Spouse", "SpouseName"),
+                        RegisteredOn = GetString(dict, "RegistrationOnBS", "RegisteredOn"),
+                        SavingAccountType = GetString(dict, "SavingType", "DepositTypeName"),
                         AccountNo = GetString(dict, "AccountNo"),
-                        AccountOpenOn = GetString(dict, "AccountOpenOnBs"),
-                        MatureDate = GetString(dict, "MaturityOnBs"),
+                        AccountOpenOn = GetString(dict, "AccountOpenDate", "AccountOpenOnBs"),
+                        MatureDate = GetString(dict, "MaturityDate", "MaturityOnBs"),
                         InterestTransferType = GetString(dict, "InterestTransferType"),
                         InterestRate = GetDecimal(dict, "InterestRate"),
                         TaxRate = GetDecimal(dict, "TaxRate"),
-                        InterestTransferAccount = GetString(dict, "InterestTransferAccount"),
+                        InterestTransferAccount = GetString(dict, "InterestTransferAcc", "InterestTransferAccount"),
                         FreezeAmount = GetDecimal(dict, "FreezeAmount"),
                         GuaranteeAmount = GetDecimal(dict, "GuaranteeAmount"),
-                        InstallmentAmount = GetDecimal(dict, "InstallmentAmount"),
+                        InstallmentAmount = GetDecimal(dict, "TermDepositInstallmentAmount", "InstallmentAmount"),
                         InstallmentType = GetString(dict, "InstallmentType"),
                         DueCount = GetInt(dict, "DueCount"),
                         Deposit = GetDecimal(dict, "Deposit"),
                         Withdraw = GetDecimal(dict, "Withdraw"),
                         Balance = GetDecimal(dict, "Balance"),
-                        CollectionCenter = GetString(dict, "CollectionCenter"),
-                        MemberGroup = GetString(dict, "MemberGroup"),
+                        CollectionCenter = GetString(dict, "CenterName", "CollectionCenter"),
+                        MemberGroup = GetString(dict, "GroupName", "MemberGroup"),
                         CollectorName = GetString(dict, "CollectorName"),
                         StatusId = GetInt(dict, "MamAccountStatusId"),
                         StatusName = GetString(dict, "StatusName")
-                    };
-                    list.Add(row);
+                    });
                 }
 
                 _logger.LogInformation("MemberAccountDetail returned {Count} rows", list.Count);
@@ -484,89 +191,64 @@ namespace NexgenCosysReport.Repository.MemberAccount.SavingAcWiseReport
             catch (SqlException ex) when (ex.Number == -2 || ex.Message.Contains("Timeout"))
             {
                 _logger.LogError(ex,
-                    "MemberAccountDetail SP timed out after {Timeout}s. Filters -> SqlFilterExpa: {SqlFilterExpa}, SqlFilterExpt: {SqlFilterExpt}",
+                    "MemberAccountDetail timed out after {Timeout}s. A:[{A}] T:[{T}]",
                     ReportCommandTimeoutSeconds, sqlFilterExpa, sqlFilterExpt);
                 throw new TimeoutException(
-                    $"The Member Account Detail report timed out after {ReportCommandTimeoutSeconds}s. " +
-                    "Try narrowing the branch/date/status filters, or check that sp_5_43_GetMemberAccountDetails has " +
-                    "supporting indexes on UsmOfficeId, MamAccountStatusId, and TransactionOn.", ex);
+                    $"The Member Account Detail report timed out after {ReportCommandTimeoutSeconds}s.", ex);
             }
             catch (SqlException ex)
             {
-                _logger.LogError(ex, "SQL Error in MemberAccountDetail. Parameters: {@Parameters}", parameters);
+                _logger.LogError(ex, "SQL error in MemberAccountDetail. {@Parameters}", parameters);
                 throw new Exception($"Database error: {ex.Message}", ex);
             }
         }
 
-        /// <summary>
-        /// Treats "", "0", and "-1" all as "no filter selected". Returns null when the
-        /// value means "no filter"; otherwise returns the raw id string, unchanged and
-        /// still suitable for direct interpolation into the dynamic SQL fragment.
-        /// </summary>
-        private static string? NormalizeFilterId(string? value)
+        // ── helpers ──
+
+        // real branch ids only: "-1" (All), blanks and anything that is not a number are dropped
+        private static List<long> RealBranchIds(string? value) =>
+            (value ?? "")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(part => long.TryParse(part, out var id) ? id : 0)
+                .Where(id => id > 0)
+                .Distinct()
+                .ToList();
+
+        // "", "0", "-1" and anything that is not a positive number -> no filter
+        private static long? ParseId(string? value) =>
+            long.TryParse(value?.Trim(), out var id) && id > 0 ? id : null;
+
+        private static object? GetValue(IDictionary<string, object> dict, string key) =>
+            dict.TryGetValue(key, out var v) && v != null && v != DBNull.Value ? v : null;
+
+        private static string? GetString(IDictionary<string, object> dict, params string[] keys)
         {
-            if (string.IsNullOrWhiteSpace(value))
-                return null;
-
-            var trimmed = value.Trim();
-            if (trimmed == "0" || trimmed == "-1")
-                return null;
-
-            return trimmed;
-        }
-
-        private string MapOrderBy(string orderBy)
-        {
-            return orderBy switch
+            foreach (var key in keys)
             {
-                "Member Name" => "ORDER BY Name",
-                "Member Id" => "ORDER BY substring(MemberId, 1,(len(MemberId)-charindex('-', MemberId))-1), MemberId",
-                "Account No" => "ORDER BY substring(AccountNo, 1,(len(AccountNo)-charindex('-', AccountNo))-1), AccountNo",
-                "Interest Rate" => "ORDER BY InterestRate DESC",
-                "Deposit" => "ORDER BY Deposit DESC",
-                "Withdrawl" => "ORDER BY Withdraw DESC",
-                "Balance" => "ORDER BY Balance DESC",
-                _ => "ORDER BY Name"
-            };
-        }
-
-        private static string? GetString(IDictionary<string, object> dict, string key)
-        {
-            if (dict.TryGetValue(key, out var val) && val != DBNull.Value)
-            {
-                return val?.ToString();
+                var value = GetValue(dict, key);
+                if (value != null) return value.ToString();
             }
             return null;
         }
 
-        private static decimal? GetDecimal(IDictionary<string, object> dict, string key)
+        private static decimal? GetDecimal(IDictionary<string, object> dict, params string[] keys)
         {
-            if (dict.TryGetValue(key, out var val) && val != DBNull.Value)
+            foreach (var key in keys)
             {
-                try
-                {
-                    return Convert.ToDecimal(val);
-                }
-                catch
-                {
-                    return null;
-                }
+                var value = GetValue(dict, key);
+                if (value == null) continue;
+                try { return Convert.ToDecimal(value, CultureInfo.InvariantCulture); } catch { return null; }
             }
             return null;
         }
 
-        private static int? GetInt(IDictionary<string, object> dict, string key)
+        private static int? GetInt(IDictionary<string, object> dict, params string[] keys)
         {
-            if (dict.TryGetValue(key, out var val) && val != DBNull.Value)
+            foreach (var key in keys)
             {
-                try
-                {
-                    return Convert.ToInt32(val);
-                }
-                catch
-                {
-                    return null;
-                }
+                var value = GetValue(dict, key);
+                if (value == null) continue;
+                try { return Convert.ToInt32(value, CultureInfo.InvariantCulture); } catch { return null; }
             }
             return null;
         }
