@@ -1,5 +1,4 @@
-﻿// Repositories/MemberAccount/ChequeBookReport/ChequeBookIssueRepository.cs
-using Dapper;
+﻿using Dapper;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using NexgenCosysReport.DbContext;
@@ -27,172 +26,84 @@ namespace NexgenCosysReport.Repository.MemberAccount.ChequeBookReport
             _logger = logger;
         }
 
-        private static T SafeGetValue<T>(dynamic obj, string propertyName)
+        public async Task<List<ChequeBookIssueRowDto>> GetReportDataAsync(
+            ChequeBookIssueRequestDto request,
+            CancellationToken ct = default)
         {
             try
             {
-                if (obj is IDictionary<string, object> dict)
-                {
-                    if (dict.TryGetValue(propertyName, out var value))
-                    {
-                        if (value == null)
-                            return default;
+                using var connection = new SqlConnection(
+                    _context.Database.GetConnectionString());
 
-                        if (typeof(T).IsGenericType && typeof(T).GetGenericTypeDefinition() == typeof(Nullable<>))
-                        {
-                            var underlyingType = Nullable.GetUnderlyingType(typeof(T));
-                            return (T)Convert.ChangeType(value, underlyingType);
-                        }
+                await connection.OpenAsync(ct);
 
-                        return (T)Convert.ChangeType(value, typeof(T));
-                    }
-                }
-                else
-                {
-                    var property = obj.GetType().GetProperty(propertyName);
-                    if (property != null)
-                    {
-                        var value = property.GetValue(obj);
-                        if (value == null)
-                            return default;
-
-                        if (typeof(T).IsGenericType && typeof(T).GetGenericTypeDefinition() == typeof(Nullable<>))
-                        {
-                            var underlyingType = Nullable.GetUnderlyingType(typeof(T));
-                            return (T)Convert.ChangeType(value, underlyingType);
-                        }
-
-                        return (T)Convert.ChangeType(value, typeof(T));
-                    }
-                }
-                return default;
-            }
-            catch
-            {
-                return default;
-            }
-        }
-
-        public async Task<ChequeBookIssueData> GetReportDataAsync(ChequeBookIssueRequestDto request)
-        {
-            try
-            {
                 var sqlFilterExp = new StringBuilder();
 
-                if (request.MemberId != -1)
+                // Member filter
+                var memberId = (request.MemberId ?? "").Trim();
+
+                if (memberId != "" && memberId != "-1" && memberId != "0")
                 {
-                    sqlFilterExp.Append($" AND m.MemMemberRegistrationId = {request.MemberId}");
+                    var memberRegistrationId = await connection.QueryFirstOrDefaultAsync<long?>(
+                        new CommandDefinition(
+                            @"SELECT MemMemberRegistrationId
+                      FROM MemMemberRegistration
+                      WHERE MemberId = @MemberId",
+                            new { MemberId = memberId },
+                            cancellationToken: ct));
+
+                    if (!memberRegistrationId.HasValue)
+                        throw new ArgumentException("Please enter correct Member Id");
+
+                    sqlFilterExp.Append(
+                        $" AND m.MemMemberRegistrationId = {memberRegistrationId.Value}");
                 }
 
+                // Date filter
                 if (request.ReportView == "Date" &&
-                    !string.IsNullOrEmpty(request.FromDateBs) && request.FromDateBs != "-1" &&
-                    !string.IsNullOrEmpty(request.ToDateBs) && request.ToDateBs != "-1")
+                    !string.IsNullOrEmpty(request.FromDateBs) &&
+                    request.FromDateBs != "-1" &&
+                    !string.IsNullOrEmpty(request.ToDateBs) &&
+                    request.ToDateBs != "-1")
                 {
-                    var fromDateAd = await _dateConverter.NepaliToEnglishAsync(request.FromDateBs);
-                    var toDateAd = await _dateConverter.NepaliToEnglishAsync(request.ToDateBs);
-                    var fromDateStr = fromDateAd.ToString("yyyy-MM-dd");
-                    var toDateStr = toDateAd.ToString("yyyy-MM-dd");
+                    var fromDate = await _dateConverter.NepaliToEnglishAsync(request.FromDateBs);
+                    var toDate = await _dateConverter.NepaliToEnglishAsync(request.ToDateBs);
 
-                    sqlFilterExp.Append($" AND c.ChequeIssueOn BETWEEN '{fromDateStr}' AND '{toDateStr}'");
+                    sqlFilterExp.Append(
+                        $" AND c.ChequeIssueOn BETWEEN '{fromDate:yyyy-MM-dd}' AND '{toDate:yyyy-MM-dd}'");
                 }
 
-                if (!string.IsNullOrEmpty(request.BranchIds) && request.BranchIds != "-1")
+                // Branch filter
+                if (!string.IsNullOrWhiteSpace(request.BranchIds) &&
+                    request.BranchIds != "-1")
                 {
-                    sqlFilterExp.Append($" AND c.UsmOfficeId IN ({request.BranchIds})");
+                    sqlFilterExp.Append(
+                        $" AND c.UsmOfficeId IN ({request.BranchIds})");
                 }
 
-                var orderByClause = BuildOrderByClause(request.OrderBy);
-                if (!string.IsNullOrEmpty(orderByClause))
-                {
-                    sqlFilterExp.Append(orderByClause);
-                }
+                // Order by
+                sqlFilterExp.Append(string.Empty);
+                //sqlFilterExp.Add("@SqlFilterExpOrder", string.Empty);
 
                 var parameters = new DynamicParameters();
                 parameters.Add("@SqlFilterExp", sqlFilterExp.ToString(), DbType.String, size: -1);
 
-                var connectionString = _context.Database.GetConnectionString();
-                using var connection = new SqlConnection(connectionString);
-                await connection.OpenAsync();
+                var rows = await connection.QueryAsync<ChequeBookIssueRowDto>(
+                    new CommandDefinition(
+                        "sp_5_43_GetChequeBookIssue",
+                        parameters,
+                        commandType: CommandType.StoredProcedure,
+                        cancellationToken: ct));
 
-                var rows = await connection.QueryAsync<dynamic>(
-                    "sp_5_43_GetChequeBookIssue",
-                    parameters,
-                    commandType: CommandType.StoredProcedure
-                );
-
-                // ---------------------------------------------------------------
-                // Confirmed against the real sp_5_43_GetChequeBookIssue SELECT list:
-                // the date column comes back aliased as "IssueDate"
-                // (c.ChequeIssueOnBs As IssueDate) — not "ChequeIssueOnBs" or
-                // "ChequeIssueOn", which is what this mapping was previously
-                // looking for. That mismatch is why Issue Date was always empty.
-                // The SP also never returns Status/Remarks/BranchName/TotalCheques
-                // columns at all, so those stay null/blank here — that's expected
-                // given this SELECT list, not a mapping bug.
-                // ---------------------------------------------------------------
-                var resultList = rows.Select(r => new ChequeBookIssueRowDto
-                {
-                    MemberId = SafeGetValue<string>(r, "MemberId"),
-                    MemberName = SafeGetValue<string>(r, "Name"),
-                    AccountNo = SafeGetValue<string>(r, "AccountNo"),
-                    ChequeIssueDate = SafeGetValue<string>(r, "IssueDate"),
-                    ChequeIssueDateBs = SafeGetValue<string>(r, "IssueDate"),
-                    ChequeNoFrom = SafeGetValue<long?>(r, "ChequeNoFrom"),
-                    ChequeNoTo = SafeGetValue<long?>(r, "ChequeNoTo"),
-                    TotalCheques = SafeGetValue<int?>(r, "TotalCheques"),
-                    Status = SafeGetValue<string>(r, "Status"),
-                    Remarks = SafeGetValue<string>(r, "Remarks"),
-                    BranchName = SafeGetValue<string>(r, "BranchName")
-                }).ToList();
-
-                return new ChequeBookIssueData
-                {
-                    Rows = resultList,
-                    TotalRecords = resultList.Count,
-                    TotalChequesIssued = resultList.Sum(r => r.TotalCheques ?? 0),
-                    FromDateBs = request.FromDateBs,
-                    ToDateBs = request.ToDateBs,
-                    BranchNames = request.BranchName,
-                    OrderBy = request.OrderBy,
-                    MemberId = request.MemberIdText,
-                    MemberName = request.MemberName,
-                    ReportView = request.ReportView
-                };
+                return rows.AsList();
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error in GetReportDataAsync for Cheque Book Issue Report");
+                _logger.LogError(ex,
+                    "Error in GetReportDataAsync for Cheque Book Issue Report");
                 throw;
             }
         }
 
-        private static string BuildOrderByClause(string orderBy)
-        {
-            string result;
-
-            switch (orderBy)
-            {
-                case "Member Name":
-                    result = " ORDER BY Name";
-                    break;
-                case "Member Id":
-                    result = " ORDER BY substring(m.MemberId, 1,(len(m.MemberId)-charindex('-', m.MemberId))-1), m.MemberId";
-                    break;
-                case "Account No":
-                    result = " ORDER BY substring(a.AccountNo, 1,(len(a.AccountNo)-charindex('-', a.AccountNo))-1), a.AccountNo";
-                    break;
-                case "Cheque Issue Date":
-                    result = " ORDER BY c.ChequeIssueOnBs";
-                    break;
-                case "Cheque No From":
-                    result = " ORDER BY c.ChequeNoFrom";
-                    break;
-                default:
-                    result = " ORDER BY c.ChequeIssueOnBs";
-                    break;
-            }
-
-            return result;
-        }
     }
 }

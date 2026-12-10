@@ -2,7 +2,7 @@
 {
     public class ChequeBookLostRequestDto
     {
-        public long MemberId { get; set; } = -1;
+        public string? MemberId { get; set; } = "-1";
         public string MemberIdText { get; set; } = string.Empty;
         public string MemberName { get; set; } = string.Empty;
         public string FromDateBs { get; set; } = string.Empty;

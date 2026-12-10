@@ -2,7 +2,7 @@
 {
     public class ChequeBookWithdrawalRequestDto
     {
-        public long AccountId { get; set; } = -1;
+        public string AccountId { get; set; } = "-1";
         public string AccountNo { get; set; } = string.Empty;
         public string MemberId { get; set; } = string.Empty;
         public string MemberName { get; set; } = string.Empty;

@@ -61,21 +61,19 @@ namespace NexgenCosysReport.Controllers.MemberAccount.ChequeBookReport
                 var page = PageSetting;
 
                 var dataKey = ReportCacheKey.ForData(
-                    request, ReportName, userIdClaim, nameof(request.VisualReport));
-                var reportKey = $"{dataKey}_{page.CacheTag}";
+                    request.WithoutOrder(), ReportName, userIdClaim, nameof(request.VisualReport));
+                var reportKey = $"{dataKey}_{request.OrderKey}_{page.CacheTag}";
 
                 var cached = await ReportExportHelper.TryServeAsync(
                     reportKey, upperFormat, ReportName, pdfView: request.VisualReport,
                     _jsReportService, _reportFileResponse, _logger, page, ct);
                 if (cached != null) return cached;
 
-                var headerTask = _headers.GetAsync(request.BranchIds ?? "", ct);
+                var headerTask = _headers.GetAsync("", ct);
                 var dataTask = _dataCache.GetOrLoadAsync(dataKey, async () =>
                 {
-                    var loaded = await _repository.GetReportDataAsync(request);
-                    if (loaded == null || loaded.Rows == null || !loaded.Rows.Any())
-                        return null;
-                    return loaded;
+                    var rows = await _repository.GetReportDataAsync(request, ct);
+                    return rows.Count == 0 ? null : rows;
                 }, ct);
                 await Task.WhenAll(headerTask, dataTask);
 
@@ -85,20 +83,14 @@ namespace NexgenCosysReport.Controllers.MemberAccount.ChequeBookReport
 
                 var reportData = new Dictionary<string, object>
                 {
-                    { "Rows", data.Rows },
-                    { "HeaderDataSet", await headerTask },
-                    { "FromDate", data.FromDateBs ?? "" },
-                    { "ToDate", data.ToDateBs ?? "" },
-                    { "BranchNames", data.BranchNames ?? "All Branches" },
-                    { "MemberId", data.MemberId ?? "" },
-                    { "MemberName", data.MemberName ?? "" },
-                    { "ReportView", data.ReportView ?? "Date" },
+                    { "Rows", ReportSorter.Sort(data, request.OrderBy) },
+                    { "Request", request },
                     { "Format", upperFormat },
-                    { "PageSetting", page }
+                    { "PageSetting", page },
                 };
 
                 string viewPath = request.VisualReport ? "Views/VisualReport/Account/VAccountStatementReport.cshtml"
-                    : "Views/Report/MemberAccount/ChequeBookReport/ChequeBookIssueReport.cshtml";
+                    : "Views/Report/MemberAC/ChequeBookReport/ChequeBookIssueReport.cshtml";
 
                 var html = await _jsReportService.RenderRazorToHtmlAndCacheAsync(
                     reportKey: reportKey,
@@ -107,7 +99,7 @@ namespace NexgenCosysReport.Controllers.MemberAccount.ChequeBookReport
 
                 return await ReportExportHelper.CompleteAsync(
                     html, reportKey, upperFormat, ReportName, pdfView: request.VisualReport,
-                    totalRecords: data.Rows.Count,
+                    totalRecords: data.Count,
                     _jsReportService, _reportFileResponse, _logger, page, ct);
             }
 

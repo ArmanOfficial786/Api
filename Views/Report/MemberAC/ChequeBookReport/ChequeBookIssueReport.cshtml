@@ -6,17 +6,9 @@
 
     var fontSize = "9.5pt";
 
-    string Text(string key, string fallback = "") => Model.TryGetValue(key, out var sv) && sv != null ? sv.ToString() ?? fallback : fallback;
-
+  
+    var request = (Model["Request"] as ChequeBookIssueRequestDto) ?? new ChequeBookIssueRequestDto();
     var rows = (Model["Rows"] as List<ChequeBookIssueRowDto>) ?? new List<ChequeBookIssueRowDto>();
-
-    var fromDate = Text("FromDate");
-    var toDate = Text("ToDate");
-    var branchNames = Text("BranchNames", "All Branches");
-    var memberId = Text("MemberId");
-    var memberName = Text("MemberName");
-    var reportView = Text("ReportView", "Date");
-    var generatedOn = DateTime.Now.ToString("yyyy/MM/dd");
 
     var table = new ReportTable(Model, title: "Cheque Book Issue Report", sheetName: "ChequeBookIssue")
         .Column("Member ID", 16)
@@ -24,7 +16,7 @@
         .Column("A/C No.", 16)
         .Column("Issue Date", 15)
         .Column("Cheque No. From", 15)
-        .Column("Cheque No. To", 16)
+        .Column("Cheque No. To", 16, Align.Right)
         .Style(new ReportStyle
         {
             ZebraStripes = false,
@@ -37,17 +29,17 @@
             "table.sheet-table tr.r-header th { border-top: 0; border-bottom: 1.5px solid #000; }\n" +
             "table.sheet-table tr.r-data td { border-bottom: 1px solid #000; }");
 
-    if (reportView == "Member")
+    if (request.ReportView == "Member")
     {
-        table.MetaRow(Fmt.Join(Fmt.Labeled("Member Id :", memberId), Fmt.Labeled("Member Name :", memberName)));
-        table.MetaRow(Fmt.Labeled("Report Generated On:", generatedOn));
+        table.MetaRow(Fmt.Join(Fmt.Labeled("Member Id :", request.MemberId ?? ""), Fmt.Labeled("Member Name :", request.MemberName ?? "")));
+        table.MetaRow(Fmt.Labeled("Report Generated On:", DateTime.Now.ToString("yyyy/MM/dd")));
     }
     else
     {
-        table.MetaRow(Fmt.Labeled("Branch Name :", branchNames));
+        table.MetaRow(Fmt.Labeled("Branch Name :", request.BranchName ?? "All Branches"));
         table.MetaRow(
-            Fmt.Labeled("Report Generated On:", generatedOn),
-            Fmt.Join(Fmt.Labeled("From Date :", fromDate), Fmt.Labeled("To Date :", toDate)),
+            Fmt.Labeled("Report Generated On:", DateTime.Now.ToString("yyyy/MM/dd")),
+            Fmt.Join(Fmt.Labeled("From Date :", request.FromDateBs), Fmt.Labeled("To Date :", request.ToDateBs)),
             3);
     }
 

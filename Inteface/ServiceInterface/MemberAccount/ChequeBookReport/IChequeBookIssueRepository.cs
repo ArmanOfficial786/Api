@@ -5,7 +5,7 @@ namespace NexgenCosysReport.Inteface.ServiceInterface.MemberAccount.ChequeBookRe
 {
     public interface IChequeBookIssueRepository
     {
-        Task<ChequeBookIssueData> GetReportDataAsync(ChequeBookIssueRequestDto request);
+        Task<List<ChequeBookIssueRowDto>> GetReportDataAsync(ChequeBookIssueRequestDto request, CancellationToken ct = default);
     }
 
 

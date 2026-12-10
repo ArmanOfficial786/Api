@@ -33,7 +33,7 @@ namespace NexgenCosysReport.Repository.MemberAccount.ChequeBookReport
             {
                 var sqlFilterExp = new StringBuilder();
 
-                if (request.AccountId != -1)
+                if (request.AccountId != "-1")
                 {
                     sqlFilterExp.Append($" AND c.MamAccountOpeningId = {request.AccountId}");
                 }
