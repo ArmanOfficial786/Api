@@ -12,6 +12,7 @@
     var request = (CashReceiptPrintRequest)Model["Request"];
     var isNepali = Model.TryGetValue("IsNepali", out var nv) && nv is true;
     var isDetail = Model.TryGetValue("IsDetail", out var dv) && dv is true;
+    var useCommonHeader = Model.TryGetValue("UseCommonHeader", out var uh) && uh is true;
 
     // Print date: BS date from the data when available (optional GeneratedOn property), else Model value, else today
     var dataDate = data.GetType().GetProperty("GeneratedOn")?.GetValue(data) as string;
@@ -188,7 +189,7 @@
                 ? ""
                 : "<div><b>" + E(label) + "</b> <span class=\"rc-v\">" + E(Show(value)) + "</span></div>";
 
-        // ONE common header for Single, Double and POS
+        // custom header band: used by the POS bill (and by the A4 bill when the common header is switched off)
         string HeaderBand()
         {
             var sb = new StringBuilder();
@@ -281,7 +282,10 @@
         var copy = Copy();
         var html = new StringBuilder();
         html.Append("<div class=\"rc-page").Append(pos ? " rc-pos" : "").Append("\">");
-        html.Append(HeaderBand());
+
+        // ← CHANGED: when the common report header is used (A4 bill), the sheet draws it itself,
+        //            so the custom header band is only added when the common header is off (or on POS paper)
+        if (!useCommonHeader) html.Append(HeaderBand());
 
         if (pos)
         {
@@ -311,7 +315,7 @@
             ".rc-v { font-family: Arial, sans-serif; }\n" +
             ".rc-nw { white-space: nowrap; }\n" +
 
-            // common header band
+            // custom header band
             "table.sheet-table table.rc-band { border-bottom: 1.5px solid #000; margin-bottom: 4px; }\n" +
             "table.sheet-table table.rc-band td.rc-logo { width: 30mm; vertical-align: middle; padding-bottom: 2px; }\n" +
             ".rc-logo img { max-width: 28mm; max-height: 16mm; object-fit: contain; }\n" +
