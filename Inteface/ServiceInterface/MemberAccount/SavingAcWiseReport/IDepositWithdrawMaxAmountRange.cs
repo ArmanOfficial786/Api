@@ -1,5 +1,4 @@
-﻿// Inteface/ServiceInterface/AccountOperation/IDepositWithdrawMaxAmountRange.cs
-using NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport;
+﻿using NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport;
 
 namespace NexgenCosysReport.Inteface.ServiceInterface.MemberAccount.SavingAcWiseReport
 {

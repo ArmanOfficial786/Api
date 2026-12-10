@@ -1,10 +1,3 @@
-
-
-
-
-
-
-// Repository/AccountOperation/MemberAccountDeactiveRepository.cs
 using Dapper;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;

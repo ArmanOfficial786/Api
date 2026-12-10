@@ -22,23 +22,6 @@ namespace NexgenCosysReport.Dtos.RequestDtos.MemberAccount.SavingAcWiseReport
         public bool VisualReport { get; set; } = false;
     }
 
-    //public class SavingAcWiseBalanceResponse
-    //{
-    //    public string? BranchName { get; set; }
-    //    public string? CollectionCenterName { get; set; }
-    //    public string? MemberGroupName { get; set; }
-    //    public string? MemberName { get; set; }
-    //    public string? MemberId { get; set; }
-    //    public string? AccountNo { get; set; }
-    //    public string? InterestType { get; set; }
-    //    public string? AccountOpenOnBS { get; set; }
-    //    public decimal Deposit { get; set; }
-    //    public decimal Withdraw { get; set; }
-    //    public decimal Balance { get; set; }
-    //    public decimal InterestRate { get; set; }
-    //    public string? SavingType { get; set; }
-    //}
-
 
     public class SavingAcWiseBalanceResponse
     {
