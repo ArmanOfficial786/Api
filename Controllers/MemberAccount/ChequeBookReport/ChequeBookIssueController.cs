@@ -85,6 +85,7 @@ namespace NexgenCosysReport.Controllers.MemberAccount.ChequeBookReport
                 {
                     { "Rows", ReportSorter.Sort(data, request.OrderBy) },
                     { "Request", request },
+                    { "HeaderDataSet", await headerTask },
                     { "Format", upperFormat },
                     { "PageSetting", page },
                 };
