@@ -4,6 +4,6 @@ namespace NexgenCosysReport.Inteface.ServiceInterface.MemberAccount.ChequeBookRe
 {
     public interface IChequeBookWithdrawal
     {
-        Task<ChequeBookWithdrawalData> GetReportDataAsync(ChequeBookWithdrawalRequestDto request);
+        Task<List<ChequeBookWithdrawalRowDto>> GetReportDataAsync(ChequeBookWithdrawalRequestDto request, CancellationToken ct = default);
     }
 }

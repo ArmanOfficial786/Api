@@ -6,7 +6,7 @@
 
     var fontSize = "9.5pt";
 
-  
+
     var request = (Model["Request"] as ChequeBookIssueRequestDto) ?? new ChequeBookIssueRequestDto();
     var rows = (Model["Rows"] as List<ChequeBookIssueRowDto>) ?? new List<ChequeBookIssueRowDto>();
 
@@ -29,18 +29,15 @@
             "table.sheet-table tr.r-header th { border-top: 0; border-bottom: 1.5px solid #000; }\n" +
             "table.sheet-table tr.r-data td { border-bottom: 1px solid #000; }");
 
-    if (request.ReportView == "Member")
+    if (request.ReportView == "MemberId")
     {
-        table.MetaRow(Fmt.Join(Fmt.Labeled("Member Id :", request.MemberId ?? ""), Fmt.Labeled("Member Name :", request.MemberName ?? "")));
+        table.MetaPair("Member Id :", request.MemberId ?? "", "Member Name :", request.MemberName ?? "");
         table.MetaRow(Fmt.Labeled("Report Generated On:", DateTime.Now.ToString("yyyy/MM/dd")));
     }
     else
     {
-        table.MetaRow(Fmt.Labeled("Branch Name :", request.BranchName ?? "All Branches"));
-        table.MetaRow(
-            Fmt.Labeled("Report Generated On:", DateTime.Now.ToString("yyyy/MM/dd")),
-            Fmt.Join(Fmt.Labeled("From Date :", request.FromDateBs), Fmt.Labeled("To Date :", request.ToDateBs)),
-            3);
+        table.MetaPair("Branch Name :", request.BranchName ?? "All Branches", "Report Generated On:", DateTime.Now.ToString("yyyy/MM/dd"));
+        table.MetaPair("From Date :", request.FromDateBs, "To Date :", request.ToDateBs);
     }
 
     foreach (var row in rows)

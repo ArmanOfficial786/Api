@@ -65,8 +65,8 @@ namespace NexgenCosysReport.Controllers.MemberAccount.ChequeBookReport
                 var page = isVisual ? VPageSetting : NPageSetting;
 
                 var dataKey = ReportCacheKey.ForData(
-                    request, ReportName, userIdClaim, nameof(request.VisualReport));
-                var reportKey = $"{dataKey}_{(isVisual ? "VISUAL" : "NORMAL")}_{page.CacheTag}";
+                     request.WithoutOrder(), ReportName, userIdClaim, nameof(request.VisualReport));
+                var reportKey = $"{dataKey}_{(isVisual ? "VISUAL" : "NORMAL")}_{request.OrderKey}_{page.CacheTag}";
 
                 var cached = await ReportExportHelper.TryServeAsync(
                     reportKey, upperFormat, ReportName, pdfView: request.VisualReport,
@@ -76,13 +76,11 @@ namespace NexgenCosysReport.Controllers.MemberAccount.ChequeBookReport
                 var officeIdClaim = User.FindFirst("OfficeId")?.Value;
                 var branchIdForHeader = long.TryParse(officeIdClaim, out var officeId) ? officeId.ToString() : "";
 
-                var headerTask = _headers.GetAsync(branchIdForHeader, ct);
+                var headerTask = _headers.GetAsync("", ct);
                 var dataTask = _dataCache.GetOrLoadAsync(dataKey, async () =>
                 {
-                    var loaded = await _repository.GetReportDataAsync(request);
-                    if (loaded == null || loaded.Rows == null || loaded.Rows.Count == 0)
-                        return null;
-                    return loaded;
+                    var rows = await _repository.GetReportDataAsync(request);
+                    return rows.Count == 0 ? null : rows;
                 }, ct);
                 await Task.WhenAll(headerTask, dataTask);
 
@@ -92,7 +90,8 @@ namespace NexgenCosysReport.Controllers.MemberAccount.ChequeBookReport
 
                 var reportData = new Dictionary<string, object>
                 {
-                    { "Rows", data.Rows },
+                    { "Rows",          ReportSorter.Sort(data, request.OrderBy) },
+                    { "Request",       request },
                     { "HeaderDataSet", await headerTask },
                     { "Format", upperFormat },
                     { "PageSetting", page }
@@ -109,7 +108,7 @@ namespace NexgenCosysReport.Controllers.MemberAccount.ChequeBookReport
 
                 return await ReportExportHelper.CompleteAsync(
                     html, reportKey, upperFormat, ReportName, pdfView: request.VisualReport,
-                    totalRecords: data.Rows.Count,
+                    totalRecords: data.Count,
                     _jsReportService, _reportFileResponse, _logger, page, ct);
             }
             catch (Exception ex)

@@ -76,7 +76,7 @@ namespace NexgenCosysReport.Controllers.MemberAccount.ChequeBookReport
                 var officeIdClaim = User.FindFirst("OfficeId")?.Value;
                 var branchIdForHeader = long.TryParse(officeIdClaim, out var officeId) ? officeId.ToString() : "";
 
-                var headerTask = _headers.GetAsync(branchIdForHeader, ct);
+                var headerTask = _headers.GetAsync("", ct);
                 var dataTask = _dataCache.GetOrLoadAsync(dataKey, async () =>
                 {
                     var rows = await _repository.GetReportDataAsync(request);

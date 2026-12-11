@@ -7,6 +7,7 @@ using NexgenCosysReport.Dtos.RequestDtos.MemberAccount.ChequeBookReport;
 using NexgenCosysReport.Inteface.ServiceInterface.Common;
 using NexgenCosysReport.Inteface.ServiceInterface.MemberAccount.ChequeBookReport;
 using System.Data;
+using System.Globalization;
 using System.Text;
 
 namespace NexgenCosysReport.Repository.MemberAccount.ChequeBookReport
@@ -54,12 +55,12 @@ namespace NexgenCosysReport.Repository.MemberAccount.ChequeBookReport
                     !string.IsNullOrEmpty(request.FromDateBs) && request.FromDateBs != "-1" &&
                     !string.IsNullOrEmpty(request.ToDateBs) && request.ToDateBs != "-1")
                 {
-                    var fromDateAd = await _dateConverter.NepaliToEnglishAsync(request.FromDateBs);
-                    var toDateAd = await _dateConverter.NepaliToEnglishAsync(request.ToDateBs);
-                    var fromDateStr = fromDateAd.ToString("yyyy-MM-dd");
-                    var toDateStr = toDateAd.ToString("yyyy-MM-dd");
+                    var fromDate = await _dateConverter.NepaliToEnglishAsync(request.FromDateBs);
+                    var toDate = await _dateConverter.NepaliToEnglishAsync(request.ToDateBs);
+                    sqlFilterExp.Append(
+                       $" AND i.ChequeIssueOn >= '{fromDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}'" +
+                       $" AND i.ChequeIssueOn <  '{toDate.AddDays(1).ToString("yyyyMMdd", CultureInfo.InvariantCulture)}'");
 
-                    sqlFilterExp.Append($" AND i.ChequeIssueOn BETWEEN '{fromDateStr}' AND '{toDateStr}'");
                 }
 
                 if (!string.IsNullOrEmpty(request.BranchIds) && request.BranchIds != "-1")

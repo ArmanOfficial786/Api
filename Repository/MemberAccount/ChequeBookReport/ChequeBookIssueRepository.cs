@@ -70,7 +70,8 @@ namespace NexgenCosysReport.Repository.MemberAccount.ChequeBookReport
                     var toDate = await _dateConverter.NepaliToEnglishAsync(request.ToDateBs);
 
                     sqlFilterExp.Append(
-                        $" AND c.ChequeIssueOn BETWEEN '{fromDate:yyyy-MM-dd}' AND '{toDate:yyyy-MM-dd}'");
+                         $" AND c.ChequeIssueOn >= '{fromDate:yyyyMMdd}'" +
+                         $" AND c.ChequeIssueOn <  '{toDate.AddDays(1):yyyyMMdd}'");
                 }
 
                 // Branch filter
