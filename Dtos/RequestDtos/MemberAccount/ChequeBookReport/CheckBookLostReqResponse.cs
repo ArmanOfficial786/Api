@@ -11,28 +11,33 @@ namespace NexgenCosysReport.Dtos.RequestDtos.MemberAccount.ChequeBookReport
         public string BranchIds { get; set; } = "-1";
         public string BranchName { get; set; } = "All Branches";
         public string ReportView { get; set; } = "Date";
-        public bool VisualReport { get; set; } = false;
+        public bool VisualReport { get; set; }
     }
-
 
     public class ChequeBookLostRowDto
     {
-
+        [SortKey]
         public string? MemberId { get; set; }
         public string? Name { get; set; }
+
+        [SortKey]
+        public string? MemberName => Name;
+
+        [SortKey(DashPrefix = true)]
         public string? AccountNo { get; set; }
+
+        [SortKey]
         public long? ChequeNo { get; set; }
         public string? ChequeIssueOnBs { get; set; }
+
+        [SortKey(Name = "ChequeIssueDate")]
+        public string? ChequeIssueDateBs => ChequeIssueOnBs;
         public string? ChequeLostDate { get; set; }
+
+        [SortKey(Name = "LostDate")]
+        public string? LostDateBs => ChequeLostDate;
         public string? UserName { get; set; }
-
-
-        // Computed aliases for view
-        [SortKey] public string? MemberName => Name;
-        [SortKey] public string? ChequeIssueDateBs => ChequeIssueOnBs;
-        [SortKey] public string? LostDateBs => ChequeLostDate;
-        [SortKey] public string? Operator => UserName;
+        [SortKey]
+        public string? Operator => UserName;
     }
-
-
 }
